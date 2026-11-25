@@ -1,0 +1,53 @@
+!IFNDEF MLKEM
+MLKEM=512
+!ENDIF
+
+!IF "$(MLKEM)" == "512"
+!ELSE
+!IF "$(MLKEM)" == "768"
+!ELSE
+!IF "$(MLKEM)" == "1024"
+!ELSE
+!ERROR MLKEM must be 512, 768, or 1024.
+!ENDIF
+!ENDIF
+!ENDIF
+
+CC=cl
+LINK=link
+CFLAGS=/nologo /O2 /W4 /WX /DMLKEM_LEVEL=$(MLKEM)
+
+KEM_DIR=PQClean\crypto_kem\ml-kem-$(MLKEM)\clean
+COMMON_DIR=PQClean\common
+LIBRARY=$(KEM_DIR)\libml-kem-$(MLKEM)_clean.lib
+OBJECTS=main-$(MLKEM).obj experiment-$(MLKEM).obj export-$(MLKEM).obj correctness-$(MLKEM).obj randombytes-$(MLKEM).obj fips202-$(MLKEM).obj
+TARGET=kem-auditer-$(MLKEM).exe
+
+all: build-library $(TARGET)
+
+build-library:
+    cd $(KEM_DIR) && nmake /f Makefile.Microsoft_nmake
+
+$(TARGET): $(OBJECTS) build-library
+    $(LINK) /nologo /out:$@ $(OBJECTS) $(LIBRARY) Advapi32.lib
+
+main-$(MLKEM).obj: main.c experiment.h correctness.h
+    $(CC) $(CFLAGS) /c main.c /Fo$@
+
+experiment-$(MLKEM).obj: experiment.c experiment.h export.h kem_config.h
+    $(CC) $(CFLAGS) /c experiment.c /Fo$@
+
+correctness-$(MLKEM).obj: correctness.c correctness.h kem_config.h
+    $(CC) $(CFLAGS) /c correctness.c /Fo$@
+
+export-$(MLKEM).obj: export.c export.h kem_config.h
+    $(CC) $(CFLAGS) /c export.c /Fo$@
+
+randombytes-$(MLKEM).obj: $(COMMON_DIR)\randombytes.c
+    $(CC) $(CFLAGS) /c $(COMMON_DIR)\randombytes.c /Fo$@
+
+fips202-$(MLKEM).obj: $(COMMON_DIR)\fips202.c
+    $(CC) $(CFLAGS) /c $(COMMON_DIR)\fips202.c /Fo$@
+
+clean:
+    -del $(OBJECTS) $(TARGET)

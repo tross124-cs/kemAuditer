@@ -1,107 +1,78 @@
-
-use libcrux_ml_kem::*;
-use rand::{rngs::SysRng, TryRng};
+use libcrux_ml_kem::{KEY_GENERATION_SEED_SIZE, SHARED_SECRET_SIZE};
+use rand::{TryRng, rngs::SysRng};
 use std::hint::black_box;
 use std::time::Instant;
 
 use crate::export::export_results;
+use crate::kem::{Kem, MlKem512, MlKem768, MlKem1024};
+use crate::parameter_set::ParameterSet;
 
 const N: usize = 100;
 const B: usize = 100;
 
-// Generate random bytes for Libcrux.
 fn random_array<const L: usize>() -> [u8; L] {
     let mut rng = SysRng;
     let mut seed = [0u8; L];
-    rng.try_fill_bytes(&mut seed).unwrap();
+    rng.try_fill_bytes(&mut seed)
+        .expect("System random number generator failed");
     seed
 }
 
-// Modify one bit of the ciphertext.
-fn alter_ciphertext(
-    ciphertext: &mlkem768::MlKem768Ciphertext,
-) -> mlkem768::MlKem768Ciphertext {
+fn alter_ciphertext<C>(ciphertext: &C) -> C
+where
+    C: Clone + std::ops::IndexMut<usize, Output = u8>,
+{
     let mut modified = ciphertext.clone();
     modified[0] ^= 0x01;
     modified
 }
 
-// Warmup both valid and invalid decapsulation.
-fn warmup() {
-    let key_pair = mlkem768::generate_key_pair(random_array());
-
-    let (ciphertext, _) = mlkem768::encapsulate(
-        key_pair.public_key(),
-        random_array(),
+fn warmup<K: Kem>() {
+    let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
+    let (ciphertext, _) = K::encapsulate(
+        K::public_key(&key_pair),
+        random_array::<SHARED_SECRET_SIZE>(),
     );
-
     let invalid = alter_ciphertext(&ciphertext);
 
-    black_box(mlkem768::decapsulate(
-        key_pair.private_key(),
-        &ciphertext,
-    ));
-
-    black_box(mlkem768::decapsulate(
-        key_pair.private_key(),
-        &invalid,
-    ));
+    black_box(K::decapsulate(K::private_key(&key_pair), &ciphertext));
+    black_box(K::decapsulate(K::private_key(&key_pair), &invalid));
 }
 
-pub fn run() {
+fn run_for<K: Kem>(parameter_set: ParameterSet) {
     let mut valid_results: Vec<f64> = Vec::with_capacity(N);
     let mut invalid_results: Vec<f64> = Vec::with_capacity(N);
 
-    // Warmup before collecting measurements.
-    warmup();
+    warmup::<K>();
 
-    for _n in 0..N {
-        // Generate key pair.
-        let key_pair = mlkem768::generate_key_pair(random_array());
-
+    for _ in 0..N {
+        let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
         let mut valid = Vec::with_capacity(B);
         let mut invalid = Vec::with_capacity(B);
 
-        // Generate valid and invalid ciphertexts.
-        for _i in 0..B {
-            let (ciphertext, _) = mlkem768::encapsulate(
-                key_pair.public_key(),
-                random_array(),
+        for _ in 0..B {
+            let (ciphertext, _) = K::encapsulate(
+                K::public_key(&key_pair),
+                random_array::<SHARED_SECRET_SIZE>(),
             );
 
             valid.push(ciphertext.clone());
             invalid.push(alter_ciphertext(&ciphertext));
         }
 
-        // Randomize the order of the two sample groups.
-        let mut samples = vec![
-            (true, valid),
-            (false, invalid),
-        ];
-
+        let mut samples = vec![(true, valid), (false, invalid)];
         if random_array::<1>()[0] & 1 == 1 {
             samples.swap(0, 1);
         }
 
-        // Measure each sample group.
         for (is_valid, sample) in samples {
             let start = Instant::now();
 
             for ciphertext in &sample {
-                let secret = mlkem768::decapsulate(
-                    key_pair.private_key(),
-                    ciphertext,
-                );
-
-                black_box(secret);
+                black_box(K::decapsulate(K::private_key(&key_pair), ciphertext));
             }
 
-            let elapsed = start.elapsed();
-
-            // Average time per decapsulation, in nanoseconds.
-            let average_ns =
-                elapsed.as_nanos() as f64 / B as f64;
-
+            let average_ns = start.elapsed().as_nanos() as f64 / B as f64;
             if is_valid {
                 valid_results.push(average_ns);
             } else {
@@ -110,10 +81,10 @@ pub fn run() {
         }
     }
 
-    // Export results.
     export_results(
         &valid_results,
         &invalid_results,
+        parameter_set.algorithm_name(),
         N,
         B,
     );
@@ -121,4 +92,12 @@ pub fn run() {
     println!("Timing experiment completed!");
     println!("Valid measurements: {}", valid_results.len());
     println!("Invalid measurements: {}", invalid_results.len());
+}
+
+pub fn run(parameter_set: ParameterSet) {
+    match parameter_set {
+        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set),
+        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set),
+        ParameterSet::MlKem1024 => run_for::<MlKem1024>(parameter_set),
+    }
 }

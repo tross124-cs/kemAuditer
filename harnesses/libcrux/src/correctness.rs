@@ -1,0 +1,92 @@
+use libcrux_ml_kem::{KEY_GENERATION_SEED_SIZE, MlKemSharedSecret, SHARED_SECRET_SIZE};
+use rand::{TryRng, rngs::SysRng};
+
+use crate::kem::{Kem, MlKem512, MlKem768, MlKem1024};
+use crate::parameter_set::ParameterSet;
+
+const N: usize = 100;
+const B: usize = 100;
+
+fn random_array<const L: usize>() -> [u8; L] {
+    let mut rng = SysRng;
+    let mut seed = [0u8; L];
+    rng.try_fill_bytes(&mut seed)
+        .expect("System random number generator failed");
+    seed
+}
+
+fn alter_ciphertext<C>(ciphertext: &C) -> C
+where
+    C: Clone + std::ops::IndexMut<usize, Output = u8>,
+{
+    let mut modified = ciphertext.clone();
+    modified[0] ^= 0x01;
+    modified
+}
+
+fn secrets_equal(left: &MlKemSharedSecret, right: &MlKemSharedSecret) -> bool {
+    left.iter()
+        .zip(right.iter())
+        .fold(0u8, |difference, (left_byte, right_byte)| {
+            difference | (left_byte ^ right_byte)
+        })
+        == 0
+}
+
+fn run_for<K: Kem>(parameter_set: ParameterSet) -> bool {
+    let mut accepted_secret_mismatches = 0;
+    let mut rejected_secret_matches = 0;
+
+    for _ in 0..N {
+        let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
+        let mut samples = Vec::with_capacity(B);
+
+        for _ in 0..B {
+            let (valid_ciphertext, original_secret) = K::encapsulate(
+                K::public_key(&key_pair),
+                random_array::<SHARED_SECRET_SIZE>(),
+            );
+            let invalid_ciphertext = alter_ciphertext(&valid_ciphertext);
+            samples.push((original_secret, valid_ciphertext, invalid_ciphertext));
+        }
+
+        for (original_secret, valid_ciphertext, invalid_ciphertext) in samples {
+            let accepted_secret = K::decapsulate(K::private_key(&key_pair), &valid_ciphertext);
+            let rejected_secret = K::decapsulate(K::private_key(&key_pair), &invalid_ciphertext);
+
+            if !secrets_equal(&original_secret, &accepted_secret) {
+                accepted_secret_mismatches += 1;
+            }
+            if secrets_equal(&original_secret, &rejected_secret) {
+                rejected_secret_matches += 1;
+            }
+        }
+    }
+
+    if accepted_secret_mismatches != 0 || rejected_secret_matches != 0 {
+        eprintln!(
+            "{} correctness verification failed: {} valid-secret mismatches, \
+             {} invalid-secret matches.",
+            parameter_set.algorithm_name(),
+            accepted_secret_mismatches,
+            rejected_secret_matches
+        );
+        return false;
+    }
+
+    println!(
+        "{} correctness verified across {} batches of {} ciphertexts.",
+        parameter_set.algorithm_name(),
+        N,
+        B
+    );
+    true
+}
+
+pub fn run(parameter_set: ParameterSet) -> bool {
+    match parameter_set {
+        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set),
+        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set),
+        ParameterSet::MlKem1024 => run_for::<MlKem1024>(parameter_set),
+    }
+}
