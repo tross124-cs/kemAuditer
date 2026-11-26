@@ -1,0 +1,109 @@
+!IFNDEF MLKEM
+!ERROR MLKEM must be supplied as 512, 768, or 1024.
+!ENDIF
+
+!IF "$(MLKEM)" == "512"
+!ELSE
+!IF "$(MLKEM)" == "768"
+!ELSE
+!IF "$(MLKEM)" == "1024"
+!ELSE
+!ERROR MLKEM must be 512, 768, or 1024.
+!ENDIF
+!ENDIF
+!ENDIF
+
+!IFNDEF N
+!ERROR N must be supplied as the number of batches.
+!ENDIF
+
+!IFNDEF B
+!ERROR B must be supplied as the ciphertexts per batch.
+!ENDIF
+
+!IFNDEF MUTATION
+!ERROR MUTATION must be supplied as first-bit, last-bit, or random-bits.
+!ENDIF
+
+!IF "$(MUTATION)" == "first-bit"
+!ELSE
+!IF "$(MUTATION)" == "last-bit"
+!ELSE
+!IF "$(MUTATION)" == "random-bits"
+!ELSE
+!ERROR MUTATION must be first-bit, last-bit, or random-bits.
+!ENDIF
+!ENDIF
+!ENDIF
+
+CC=cl
+LINK=link
+NATIVE_DIR=mlkem-native
+BUILD_TAG=$(MLKEM)-n$(N)-b$(B)-$(MUTATION)
+BUILD_DIR=build\$(BUILD_TAG)
+APP_OBJECT_DIR=$(BUILD_DIR)\app
+NATIVE_OBJECT_DIR=$(BUILD_DIR)\native
+TARGET=$(BUILD_DIR)\kem-auditer-mlkem-native.exe
+
+INCLUDES=/I$(NATIVE_DIR)\mlkem /I$(NATIVE_DIR)\mlkem\src /I$(NATIVE_DIR)\mlkem\src\fips202 /I$(NATIVE_DIR)\mlkem\src\fips202\native /I$(NATIVE_DIR)\mlkem\src\sys /I$(NATIVE_DIR)\mlkem\src\native
+LEVEL_DEFINE=/DMLK_CONFIG_PARAMETER_SET=$(MLKEM) /DMLK_CONFIG_NAMESPACE_PREFIX=KEMAUDITER_MLKEM
+CFLAGS=/nologo /O2 /W4 /WX $(INCLUDES) $(LEVEL_DEFINE) /DN_BATCHES=$(N) /DCIPHERTEXTS_PER_BATCH=$(B) /DDEFAULT_MUTATION=\"$(MUTATION)\"
+NATIVE_CFLAGS=/nologo /O2 $(INCLUDES) $(LEVEL_DEFINE)
+
+NATIVE_CORE_OBJECTS=$(NATIVE_OBJECT_DIR)\mlkem\compress.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\debug.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\indcpa.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\kem.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\poly.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\poly_k.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\sampling.obj \
+                    $(NATIVE_OBJECT_DIR)\mlkem\verify.obj
+NATIVE_FIPS202_OBJECTS=$(NATIVE_OBJECT_DIR)\fips202\fips202.obj \
+                       $(NATIVE_OBJECT_DIR)\fips202\fips202x4.obj \
+                       $(NATIVE_OBJECT_DIR)\fips202\keccakf1600.obj
+APP_OBJECTS=$(APP_OBJECT_DIR)\main.obj \
+            $(APP_OBJECT_DIR)\correctness.obj \
+            $(APP_OBJECT_DIR)\experiment.obj \
+            $(APP_OBJECT_DIR)\export.obj \
+            $(APP_OBJECT_DIR)\mutation.obj \
+            $(APP_OBJECT_DIR)\randombytes.obj
+
+all: $(TARGET)
+
+$(TARGET): $(APP_OBJECTS) $(NATIVE_CORE_OBJECTS) $(NATIVE_FIPS202_OBJECTS)
+    $(LINK) /nologo /OUT:$@ $(APP_OBJECTS) $(NATIVE_CORE_OBJECTS) $(NATIVE_FIPS202_OBJECTS) Bcrypt.lib
+
+$(APP_OBJECT_DIR)\main.obj: main.c correctness.h experiment.h kem_config.h mutation.h
+    @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
+    $(CC) $(CFLAGS) /c main.c /Fo$@
+
+$(APP_OBJECT_DIR)\correctness.obj: correctness.c correctness.h kem_config.h mutation.h
+    @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
+    $(CC) $(CFLAGS) /c correctness.c /Fo$@
+
+$(APP_OBJECT_DIR)\experiment.obj: experiment.c experiment.h export.h kem_config.h mutation.h
+    @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
+    $(CC) $(CFLAGS) /c experiment.c /Fo$@
+
+$(APP_OBJECT_DIR)\export.obj: export.c export.h kem_config.h
+    @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
+    $(CC) $(CFLAGS) /c export.c /Fo$@
+
+$(APP_OBJECT_DIR)\mutation.obj: mutation.c mutation.h randombytes.h
+    @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
+    $(CC) $(CFLAGS) /c mutation.c /Fo$@
+
+$(APP_OBJECT_DIR)\randombytes.obj: randombytes.c randombytes.h
+    @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
+    $(CC) $(CFLAGS) /c randombytes.c /Fo$@
+
+{$(NATIVE_DIR)\mlkem\src}.c{$(NATIVE_OBJECT_DIR)\mlkem}.obj:
+    @if not exist $(NATIVE_OBJECT_DIR)\mlkem mkdir $(NATIVE_OBJECT_DIR)\mlkem
+    $(CC) $(NATIVE_CFLAGS) /c $< /Fo$@
+
+{$(NATIVE_DIR)\mlkem\src\fips202}.c{$(NATIVE_OBJECT_DIR)\fips202}.obj:
+    @if not exist $(NATIVE_OBJECT_DIR)\fips202 mkdir $(NATIVE_OBJECT_DIR)\fips202
+    $(CC) $(NATIVE_CFLAGS) /c $< /Fo$@
+
+clean:
+    -rmdir /s /q $(BUILD_DIR)
