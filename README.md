@@ -19,3 +19,19 @@ because `crypto/mlkem` does not expose the 512 parameter set.
 Each harness writes standardized raw timing JSON files to its own `results/`
 directory, with filenames that distinguish the library, level, mutation, N,
 and B.
+
+## Run the full harness matrix
+
+From the repository root, run the matrix runner in a Visual Studio Developer
+PowerShell:
+
+```powershell
+python run_all_harnesses.py
+```
+
+It invokes each harness's `main.py` for every supported level/mutation pair,
+using N and B from `config.json` unless overridden with `--batches` and
+`--batch-size`. It continues after a failed combination and returns a nonzero
+exit code if any run fails. Use `--dry-run` to list the commands without
+executing them. Go stdlib skips ML-KEM-512 because `crypto/mlkem` does not
+implement that parameter set.
