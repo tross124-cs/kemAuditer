@@ -21,6 +21,7 @@ bin-release/
 # information for Eclipse / Flash Builder.
 harnesses/PQClean/PQClean/
 harnesses/liboqs/liboqs/
+harnesses/mlkem-native/mlkem-native/
 
 # Rust build artifacts
 harnesses/libcrux/target/
