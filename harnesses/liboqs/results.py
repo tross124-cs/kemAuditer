@@ -14,6 +14,7 @@ def write_timing_results(
     mutation: str,
     timings: dict[str, list[float]],
 ) -> None:
+    """Write raw valid and invalid timing arrays plus experiment metadata."""
     results = {
         "algorithm": algorithm,
         "library": library,

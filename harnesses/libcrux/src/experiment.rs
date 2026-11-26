@@ -1,3 +1,5 @@
+//! Raw decapsulation timing collection.
+
 use libcrux_ml_kem::{KEY_GENERATION_SEED_SIZE, SHARED_SECRET_SIZE};
 use rand::{TryRng, rngs::SysRng};
 use std::hint::black_box;
@@ -9,6 +11,7 @@ use crate::mutation::{MutationMethod, alter_ciphertext};
 use crate::parameter_set::ParameterSet;
 
 fn random_array<const L: usize>() -> [u8; L] {
+    // System randomness supplies key-generation and encapsulation seeds.
     let mut rng = SysRng;
     let mut seed = [0u8; L];
     rng.try_fill_bytes(&mut seed)
@@ -17,6 +20,7 @@ fn random_array<const L: usize>() -> [u8; L] {
 }
 
 fn warmup<K: Kem>(mutation: MutationMethod) -> Result<(), String> {
+    // Warm up valid and invalid decapsulation paths before timed batches.
     let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
     let (ciphertext, _) = K::encapsulate(
         K::public_key(&key_pair),
@@ -35,6 +39,7 @@ fn run_for<K: Kem>(
     batches: usize,
     batch_size: usize,
 ) -> Result<(), String> {
+    // N is the batch count and B is the ciphertext count per batch.
     let mut valid_results: Vec<f64> = Vec::with_capacity(batches);
     let mut invalid_results: Vec<f64> = Vec::with_capacity(batches);
 

@@ -1,3 +1,5 @@
+//! Correctness checks for valid decapsulation and implicit rejection.
+
 use libcrux_ml_kem::{KEY_GENERATION_SEED_SIZE, MlKemSharedSecret, SHARED_SECRET_SIZE};
 use rand::{TryRng, rngs::SysRng};
 
@@ -14,6 +16,7 @@ fn random_array<const L: usize>() -> [u8; L] {
 }
 
 fn secrets_equal(left: &MlKemSharedSecret, right: &MlKemSharedSecret) -> bool {
+    // Constant-work comparison prevents timing differences in the check.
     left.iter()
         .zip(right.iter())
         .fold(0u8, |difference, (left_byte, right_byte)| {
@@ -28,6 +31,8 @@ fn run_for<K: Kem>(
     batches: usize,
     batch_size: usize,
 ) -> Result<bool, String> {
+    // Fail when a valid ciphertext yields the wrong secret or an invalid
+    // ciphertext yields the original secret.
     let mut accepted_secret_mismatches = 0;
     let mut rejected_secret_matches = 0;
 

@@ -22,6 +22,9 @@ bin-release/
 harnesses/PQClean/PQClean/
 harnesses/liboqs/liboqs/
 harnesses/mlkem-native/mlkem-native/
+harnesses/aws-lc/aws-lc/
+harnesses/*/__pycache__/
+harnesses/__pycache__/
 
 # Rust build artifacts
 harnesses/libcrux/target/
@@ -37,3 +40,4 @@ Thumbs.db
 # Temporary files
 *.tmp
 *.log
+*.txt

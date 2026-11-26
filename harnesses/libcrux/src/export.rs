@@ -1,3 +1,5 @@
+//! JSON export for raw Libcrux timing samples.
+
 use std::fs::{self, File};
 use std::path::PathBuf;
 

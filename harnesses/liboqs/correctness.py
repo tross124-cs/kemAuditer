@@ -15,6 +15,7 @@ from parameters import (
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the correctness-check command-line parser."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_parameter_set_argument(parser)
     add_workload_arguments(parser)
@@ -28,6 +29,7 @@ def verify(
     batch_size: int,
     mutation: str,
 ) -> tuple[int, int]:
+    """Return valid-secret mismatch and invalid-secret match counts."""
     valid_secret_mismatches = 0
     invalid_secret_matches = 0
 
@@ -52,6 +54,7 @@ def verify(
 
 
 def main() -> int:
+    """Check valid decapsulation and implicit rejection before timing."""
     parser = build_parser()
     args = parser.parse_args()
     settings = resolve_arguments(parser, args)

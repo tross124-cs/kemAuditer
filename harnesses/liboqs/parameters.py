@@ -14,6 +14,7 @@ from configuration import (
 )
 
 def add_parameter_set_argument(parser: argparse.ArgumentParser) -> None:
+    """Add the ML-KEM parameter-set CLI option."""
     parser.add_argument(
         "--level",
         choices=PARAMETER_LEVELS,
@@ -23,6 +24,7 @@ def add_parameter_set_argument(parser: argparse.ArgumentParser) -> None:
 
 
 def add_workload_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add N (batches) and B (ciphertexts per batch) CLI options."""
     parser.add_argument(
         "--batches",
         type=int,
@@ -38,6 +40,7 @@ def add_workload_arguments(parser: argparse.ArgumentParser) -> None:
 
 
 def add_mutation_argument(parser: argparse.ArgumentParser) -> None:
+    """Add the invalid-ciphertext mutation method CLI option."""
     parser.add_argument(
         "--mutation",
         choices=MUTATION_METHODS,
@@ -50,6 +53,7 @@ def resolve_arguments(
     parser: argparse.ArgumentParser,
     args: argparse.Namespace,
 ) -> HarnessConfiguration:
+    """Resolve defaults and validate all CLI configuration values."""
     try:
         return resolve_configuration(
             level=args.level,
@@ -62,4 +66,5 @@ def resolve_arguments(
 
 
 def algorithm_name(level: str) -> str:
+    """Convert a numeric level to the liboqs algorithm name."""
     return f"ML-KEM-{level}"

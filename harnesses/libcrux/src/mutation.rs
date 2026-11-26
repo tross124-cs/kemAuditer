@@ -1,3 +1,5 @@
+//! Invalid-ciphertext mutation strategies.
+
 use rand::{TryRng, rngs::SysRng};
 use std::ops::IndexMut;
 
@@ -31,6 +33,8 @@ pub(crate) fn alter_ciphertext<C>(ciphertext: &C, method: MutationMethod) -> Res
 where
     C: AsRef<[u8]> + Clone + IndexMut<usize, Output = u8>,
 {
+    // Mutations replace selected ciphertext bits: MSB in byte zero, LSB in
+    // the final byte, or a non-empty random XOR mask across all bytes.
     let bytes = ciphertext.as_ref();
     if bytes.is_empty() {
         return Err("Cannot mutate an empty ciphertext.".to_owned());

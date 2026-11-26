@@ -1,3 +1,5 @@
+//! Generic ML-KEM operations and implementations for levels 512, 768, and 1024.
+
 use libcrux_ml_kem::{
     KEY_GENERATION_SEED_SIZE, MlKemSharedSecret, SHARED_SECRET_SIZE, mlkem512, mlkem768, mlkem1024,
 };

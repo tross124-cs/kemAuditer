@@ -56,6 +56,7 @@ static int warmup(
     uint8_t *public_key,
     uint8_t *secret_key,
     const char *mutation) {
+    /* Exercise both decapsulation paths before collecting measurements. */
     uint8_t ciphertext[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t invalid_ciphertext[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
@@ -120,6 +121,7 @@ static int measure_sample(
 }
 
 int run(const char *mutation, size_t batches, size_t batch_size) {
+    /* Collect one average valid and invalid sample per batch. */
     uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
     uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];

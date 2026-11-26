@@ -1,3 +1,8 @@
+// Libcrux harness entry point.
+// Build/run via the Python orchestrator:
+//   python main.py --level 512 --mutation random-bits --batches 100 --batch-size 100
+// Direct Rust run: cargo run --locked -- --level 512 --mutation random-bits
+//   --batches 100 --batch-size 100
 mod correctness;
 mod experiment;
 mod export;
@@ -10,6 +15,9 @@ use parameter_set::ParameterSet;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    // Defaults come from build.rs; CLI flags for level, mutation, N, and B
+    // override them for this run.
+    // CLI values override compile-time defaults embedded by build.rs.
     let mut parameter_set = ParameterSet::parse(env!("KEMAUDITER_DEFAULT_LEVEL"))
         .expect("build configuration contains an invalid level");
     let mut mutation = MutationMethod::parse(env!("KEMAUDITER_DEFAULT_MUTATION"))

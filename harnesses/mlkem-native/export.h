@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+/* Export raw valid/invalid timing arrays to a metadata-bearing JSON file. */
 int export_results(
     const double *valid,
     const double *invalid,

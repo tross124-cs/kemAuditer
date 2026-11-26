@@ -3,6 +3,8 @@
 
 #include "mlkem_native.h"
 
+/* Compile-time parameter-set mappings for the vendored mlkem-native API. */
+
 #ifndef MLK_CONFIG_PARAMETER_SET
 #error "MLK_CONFIG_PARAMETER_SET must be 512, 768, or 1024"
 #endif

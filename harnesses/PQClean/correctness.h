@@ -3,6 +3,7 @@
 
 #include <stddef.h>
 
+/* Validate decapsulation of valid ciphertexts and rejection of mutated ones. */
 int verify_correctness(
     const char *mutation,
     size_t batches,

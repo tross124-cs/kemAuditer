@@ -57,3 +57,4 @@ fn main() {
     println!("cargo:rustc-env=KEMAUDITER_DEFAULT_BATCHES={batches}");
     println!("cargo:rustc-env=KEMAUDITER_DEFAULT_BATCH_SIZE={batch_size}");
 }
+// Embeds configuration defaults for the Rust binary at compile time.

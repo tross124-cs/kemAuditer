@@ -12,6 +12,7 @@ typedef struct {
 } mutation_strategy;
 
 static int flip_first_bit(uint8_t *ciphertext, size_t length) {
+    /* MSB-first: flip byte 0's high bit. */
     if (length == 0) {
         return 0;
     }
@@ -20,6 +21,7 @@ static int flip_first_bit(uint8_t *ciphertext, size_t length) {
 }
 
 static int flip_last_bit(uint8_t *ciphertext, size_t length) {
+    /* Flip the low bit of the final ciphertext byte. */
     if (length == 0) {
         return 0;
     }
@@ -28,6 +30,7 @@ static int flip_last_bit(uint8_t *ciphertext, size_t length) {
 }
 
 static int flip_random_bits(uint8_t *ciphertext, size_t length) {
+    /* Generate a non-empty random mask, then XOR it into the ciphertext. */
     int has_set_bit;
 
     do {

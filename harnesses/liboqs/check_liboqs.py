@@ -6,6 +6,7 @@ from parameters import PARAMETER_LEVELS, algorithm_name
 
 
 def main() -> int:
+    """Print liboqs version and availability of every supported ML-KEM level."""
     enabled = set(oqs.get_enabled_kem_mechanisms())
     missing = []
 

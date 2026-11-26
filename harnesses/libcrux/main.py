@@ -1,4 +1,10 @@
-"""Run the Libcrux correctness check before its timing experiment."""
+"""
+Libcrux harness entry point.
+
+Build/run: From this directory, run
+`python main.py --level 512 --mutation random-bits --batches 100 --batch-size 100`.
+The orchestrator uses `cargo run --locked` to build and run correctness and timing.
+"""
 
 import argparse
 import subprocess
@@ -21,6 +27,7 @@ def run_command(command: list[str]) -> int:
 
 
 def main() -> int:
+    """Resolve configuration, run Rust correctness, then the Rust timing run."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--level",

@@ -1,4 +1,10 @@
-"""Load shared harness defaults and compile-time environment overrides."""
+"""
+Load shared harness configuration.
+
+Precedence is: explicit CLI flags, KEMAUDITER_* environment variables,
+then repository-root config.json. level is 512/768/1024, mutation is
+first-bit/last-bit/random-bits, batches is N, and batch_size is B.
+"""
 
 import json
 import os
@@ -14,6 +20,8 @@ MUTATION_METHODS = ("first-bit", "last-bit", "random-bits")
 
 @dataclass(frozen=True)
 class HarnessConfiguration:
+    """Resolved values used by a harness run."""
+
     level: str
     mutation: str
     batches: int

@@ -5,6 +5,7 @@ from collections.abc import Callable
 
 
 def flip_first_bit(ciphertext: bytes) -> bytes:
+    """Flip the most-significant bit of the first ciphertext byte."""
     if not ciphertext:
         raise ValueError("Cannot alter an empty ciphertext")
 
@@ -14,6 +15,7 @@ def flip_first_bit(ciphertext: bytes) -> bytes:
 
 
 def flip_last_bit(ciphertext: bytes) -> bytes:
+    """Flip the least-significant bit of the final ciphertext byte."""
     if not ciphertext:
         raise ValueError("Cannot alter an empty ciphertext")
 
@@ -23,6 +25,7 @@ def flip_last_bit(ciphertext: bytes) -> bytes:
 
 
 def flip_random_bits(ciphertext: bytes) -> bytes:
+    """XOR with a non-empty cryptographically random full-length mask."""
     if not ciphertext:
         raise ValueError("Cannot alter an empty ciphertext")
 
@@ -41,6 +44,7 @@ MUTATION_METHODS = tuple(MUTATION_STRATEGIES)
 
 
 def alter_ciphertext(ciphertext: bytes, method: str) -> bytes:
+    """Apply a named mutation strategy to a copy of the ciphertext."""
     try:
         strategy = MUTATION_STRATEGIES[method]
     except KeyError as error:

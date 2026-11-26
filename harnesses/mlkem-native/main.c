@@ -1,3 +1,11 @@
+/*
+ * mlkem-native harness entry point.
+ * Build/run via the Python orchestrator from a Visual Studio Developer PowerShell:
+ *   python main.py --level 512 --mutation first-bit --batches 100 --batch-size 100
+ * Direct build/run:
+ *   nmake /f Makefile.Microsoft_nmake MLKEM=512 N=100 B=100 MUTATION=first-bit
+ *   .\build\512-n100-b100-first-bit\kem-auditer-mlkem-native.exe --correctness
+ */
 #include "correctness.h"
 #include "experiment.h"
 #include "kem_config.h"

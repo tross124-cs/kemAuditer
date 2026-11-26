@@ -25,6 +25,7 @@ LIBRARY_NAME = HARNESS_DIR.name
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the timing-experiment command-line parser."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_parameter_set_argument(parser)
     add_workload_arguments(parser)
@@ -38,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def measure_batch(kem: oqs.KeyEncapsulation, ciphertexts: list[bytes]) -> float:
+    """Measure and return average decapsulation time for one ciphertext batch."""
     start = time.perf_counter_ns()
     for ciphertext in ciphertexts:
         kem.decap_secret(ciphertext)
@@ -50,6 +52,7 @@ def collect_timings(
     batch_size: int,
     mutation: str,
 ) -> dict[str, list[float]]:
+    """Collect raw valid and invalid decapsulation samples across N batches."""
     timings = {"valid": [], "invalid": []}
 
     with oqs.KeyEncapsulation(algorithm) as kem:
@@ -85,6 +88,7 @@ def collect_timings(
 
 
 def main() -> int:
+    """Run the workload and export raw timing JSON to results/."""
     parser = build_parser()
     args = parser.parse_args()
     settings = resolve_arguments(parser, args)

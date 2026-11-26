@@ -1,4 +1,10 @@
-"""Build and run the PQClean correctness check before its timing experiment."""
+"""
+PQClean harness entry point.
+
+Build/run: From this directory in a Visual Studio Developer PowerShell, run
+`python main.py --level 512 --mutation first-bit --batches 100 --batch-size 100`.
+The orchestrator invokes NMAKE, runs correctness, and starts timing if it passes.
+"""
 
 import argparse
 import subprocess

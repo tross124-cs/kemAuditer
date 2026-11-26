@@ -18,6 +18,7 @@
 #endif
 
 static int ensure_results_directory(void) {
+    /* Create results/ if needed and verify that it is a directory. */
 #ifdef _WIN32
     DWORD attributes;
 
@@ -65,6 +66,7 @@ int export_results(
     size_t n,
     size_t b,
     const char *mutation) {
+    /* Write the algorithm, level, N, B, mutation, and raw sample arrays. */
     FILE *file;
     int success;
     int path_length;

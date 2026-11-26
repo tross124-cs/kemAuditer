@@ -1,3 +1,5 @@
+//! ML-KEM parameter-set selection.
+
 #[derive(Clone, Copy)]
 pub(crate) enum ParameterSet {
     MlKem512,

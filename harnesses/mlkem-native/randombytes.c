@@ -10,6 +10,7 @@
 #endif
 
 int randombytes(uint8_t *output, size_t length) {
+    /* Windows uses BCrypt; POSIX uses /dev/urandom. */
     if (length == 0) {
         return 0;
     }

@@ -1,4 +1,10 @@
-"""Run liboqs correctness checks before collecting timing measurements."""
+"""
+liboqs harness entry point.
+
+Build/run: From this directory, install the liboqs Python binding and run
+`python main.py --level 512 --mutation first-bit --batches 100 --batch-size 100`.
+Use `python check_liboqs.py` first to verify the binding and enabled ML-KEM sets.
+"""
 
 import argparse
 import subprocess
@@ -25,6 +31,7 @@ def run_script(script: str, arguments: list[str]) -> int:
 
 
 def main() -> int:
+    """Run correctness, then run timing only after correctness passes."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_parameter_set_argument(parser)
     add_workload_arguments(parser)

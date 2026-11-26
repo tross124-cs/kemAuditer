@@ -1,6 +1,8 @@
 #ifndef KEM_CONFIG_H
 #define KEM_CONFIG_H
 
+/* Compile-time ML-KEM level and PQClean API/name mappings. */
+
 #ifndef MLKEM_LEVEL
 #define MLKEM_LEVEL 512
 #endif
