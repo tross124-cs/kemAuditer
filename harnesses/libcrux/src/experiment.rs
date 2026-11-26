@@ -5,10 +5,8 @@ use std::time::Instant;
 
 use crate::export::export_results;
 use crate::kem::{Kem, MlKem512, MlKem768, MlKem1024};
+use crate::mutation::{MutationMethod, alter_ciphertext};
 use crate::parameter_set::ParameterSet;
-
-const N: usize = 100;
-const B: usize = 100;
 
 fn random_array<const L: usize>() -> [u8; L] {
     let mut rng = SysRng;
@@ -18,46 +16,43 @@ fn random_array<const L: usize>() -> [u8; L] {
     seed
 }
 
-fn alter_ciphertext<C>(ciphertext: &C) -> C
-where
-    C: Clone + std::ops::IndexMut<usize, Output = u8>,
-{
-    let mut modified = ciphertext.clone();
-    modified[0] ^= 0x01;
-    modified
-}
-
-fn warmup<K: Kem>() {
+fn warmup<K: Kem>(mutation: MutationMethod) -> Result<(), String> {
     let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
     let (ciphertext, _) = K::encapsulate(
         K::public_key(&key_pair),
         random_array::<SHARED_SECRET_SIZE>(),
     );
-    let invalid = alter_ciphertext(&ciphertext);
+    let invalid = alter_ciphertext(&ciphertext, mutation)?;
 
     black_box(K::decapsulate(K::private_key(&key_pair), &ciphertext));
     black_box(K::decapsulate(K::private_key(&key_pair), &invalid));
+    Ok(())
 }
 
-fn run_for<K: Kem>(parameter_set: ParameterSet) {
-    let mut valid_results: Vec<f64> = Vec::with_capacity(N);
-    let mut invalid_results: Vec<f64> = Vec::with_capacity(N);
+fn run_for<K: Kem>(
+    parameter_set: ParameterSet,
+    mutation: MutationMethod,
+    batches: usize,
+    batch_size: usize,
+) -> Result<(), String> {
+    let mut valid_results: Vec<f64> = Vec::with_capacity(batches);
+    let mut invalid_results: Vec<f64> = Vec::with_capacity(batches);
 
-    warmup::<K>();
+    warmup::<K>(mutation)?;
 
-    for _ in 0..N {
+    for _ in 0..batches {
         let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
-        let mut valid = Vec::with_capacity(B);
-        let mut invalid = Vec::with_capacity(B);
+        let mut valid = Vec::with_capacity(batch_size);
+        let mut invalid = Vec::with_capacity(batch_size);
 
-        for _ in 0..B {
+        for _ in 0..batch_size {
             let (ciphertext, _) = K::encapsulate(
                 K::public_key(&key_pair),
                 random_array::<SHARED_SECRET_SIZE>(),
             );
 
             valid.push(ciphertext.clone());
-            invalid.push(alter_ciphertext(&ciphertext));
+            invalid.push(alter_ciphertext(&ciphertext, mutation)?);
         }
 
         let mut samples = vec![(true, valid), (false, invalid)];
@@ -72,7 +67,7 @@ fn run_for<K: Kem>(parameter_set: ParameterSet) {
                 black_box(K::decapsulate(K::private_key(&key_pair), ciphertext));
             }
 
-            let average_ns = start.elapsed().as_nanos() as f64 / B as f64;
+            let average_ns = start.elapsed().as_nanos() as f64 / batch_size as f64;
             if is_valid {
                 valid_results.push(average_ns);
             } else {
@@ -85,19 +80,28 @@ fn run_for<K: Kem>(parameter_set: ParameterSet) {
         &valid_results,
         &invalid_results,
         parameter_set.algorithm_name(),
-        N,
-        B,
+        mutation.as_str(),
+        batches,
+        batch_size,
     );
 
     println!("Timing experiment completed!");
     println!("Valid measurements: {}", valid_results.len());
     println!("Invalid measurements: {}", invalid_results.len());
+    Ok(())
 }
 
-pub fn run(parameter_set: ParameterSet) {
+pub fn run(
+    parameter_set: ParameterSet,
+    mutation: MutationMethod,
+    batches: usize,
+    batch_size: usize,
+) -> Result<(), String> {
     match parameter_set {
-        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set),
-        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set),
-        ParameterSet::MlKem1024 => run_for::<MlKem1024>(parameter_set),
+        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set, mutation, batches, batch_size),
+        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set, mutation, batches, batch_size),
+        ParameterSet::MlKem1024 => {
+            run_for::<MlKem1024>(parameter_set, mutation, batches, batch_size)
+        }
     }
 }

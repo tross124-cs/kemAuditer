@@ -1,0 +1,117 @@
+"""Collect raw per-batch decapsulation timings for an ML-KEM parameter set."""
+
+import argparse
+import gc
+import random
+import time
+from pathlib import Path
+
+import oqs
+
+from mutation import alter_ciphertext
+from parameters import (
+    add_mutation_argument,
+    add_parameter_set_argument,
+    add_workload_arguments,
+    algorithm_name,
+    resolve_arguments,
+)
+from results import write_timing_results
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_parameter_set_argument(parser)
+    add_workload_arguments(parser)
+    add_mutation_argument(parser)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="JSON output path (defaults to one file per parameter set, mutation, and workload)",
+    )
+    return parser
+
+
+def measure_batch(kem: oqs.KeyEncapsulation, ciphertexts: list[bytes]) -> float:
+    start = time.perf_counter_ns()
+    for ciphertext in ciphertexts:
+        kem.decap_secret(ciphertext)
+    return (time.perf_counter_ns() - start) / len(ciphertexts)
+
+
+def collect_timings(
+    algorithm: str,
+    batches: int,
+    batch_size: int,
+    mutation: str,
+) -> dict[str, list[float]]:
+    timings = {"valid": [], "invalid": []}
+
+    with oqs.KeyEncapsulation(algorithm) as kem:
+        public_key = kem.generate_keypair()
+        warmup_ciphertext, _ = kem.encap_secret(public_key)
+        kem.decap_secret(warmup_ciphertext)
+        invalid_warmup = alter_ciphertext(warmup_ciphertext, mutation)
+        kem.decap_secret(invalid_warmup)
+
+        gc_was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            for _ in range(batches):
+                public_key = kem.generate_keypair()
+                encapsulated = [
+                    kem.encap_secret(public_key) for _ in range(batch_size)
+                ]
+                valid = [ciphertext for ciphertext, _ in encapsulated]
+                invalid = [
+                    alter_ciphertext(ciphertext, mutation) for ciphertext in valid
+                ]
+                groups = {"valid": valid, "invalid": invalid}
+
+                order = list(groups)
+                random.shuffle(order)
+                for name in order:
+                    timings[name].append(measure_batch(kem, groups[name]))
+        finally:
+            if gc_was_enabled:
+                gc.enable()
+
+    return timings
+
+
+def main() -> int:
+    parser = build_parser()
+    args = parser.parse_args()
+    settings = resolve_arguments(parser, args)
+
+    algorithm = algorithm_name(settings.level)
+    if algorithm not in oqs.get_enabled_kem_mechanisms():
+        parser.error(
+            f"{algorithm} is not enabled in this liboqs build; "
+            "run check_liboqs.py to inspect enabled algorithms"
+        )
+
+    timings = collect_timings(
+        algorithm,
+        settings.batches,
+        settings.batch_size,
+        settings.mutation,
+    )
+    output_path = args.output or Path(
+        f"timing_results_{algorithm.lower()}_{settings.mutation}_"
+        f"n{settings.batches}_b{settings.batch_size}.json"
+    )
+    write_timing_results(
+        output_path,
+        algorithm,
+        settings.batches,
+        settings.batch_size,
+        settings.mutation,
+        timings,
+    )
+    print(f"Raw timing samples saved to {output_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

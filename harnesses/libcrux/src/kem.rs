@@ -3,7 +3,7 @@ use libcrux_ml_kem::{
 };
 
 pub(crate) trait Kem {
-    type Ciphertext: Clone + std::ops::IndexMut<usize, Output = u8>;
+    type Ciphertext: AsRef<[u8]> + Clone + std::ops::IndexMut<usize, Output = u8>;
     type KeyPair;
     type PrivateKey;
     type PublicKey;

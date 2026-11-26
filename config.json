@@ -1,0 +1,6 @@
+{
+  "level": "768",
+  "mutation": "first-bit",
+  "batches": 100,
+  "batch_size": 100
+}

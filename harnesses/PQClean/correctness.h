@@ -1,6 +1,11 @@
 #ifndef CORRECTNESS_H
 #define CORRECTNESS_H
 
-int verify_correctness(void);
+#include <stddef.h>
+
+int verify_correctness(
+    const char *mutation,
+    size_t batches,
+    size_t batch_size);
 
 #endif

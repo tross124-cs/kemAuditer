@@ -1,18 +1,90 @@
 #include "correctness.h"
 #include "experiment.h"
+#include "mutation.h"
 
+#include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-int main(int argc, char *argv[]) {
-    if (argc == 2 && strcmp(argv[1], "--correctness") == 0) {
-        return verify_correctness();
+#ifndef N_BATCHES
+#error "N_BATCHES must be provided at build time"
+#endif
+
+#ifndef CIPHERTEXTS_PER_BATCH
+#error "CIPHERTEXTS_PER_BATCH must be provided at build time"
+#endif
+
+#ifndef DEFAULT_MUTATION
+#error "DEFAULT_MUTATION must be provided at build time"
+#endif
+
+static int parse_positive_size(const char *value, size_t *result) {
+    char *end = NULL;
+    unsigned long long parsed;
+
+    if (value == NULL || value[0] == '\0' || value[0] == '-') {
+        return 0;
     }
-    if (argc != 1) {
-        fprintf(stderr, "Usage: %s [--correctness]\n", argv[0]);
+
+    errno = 0;
+    parsed = strtoull(value, &end, 10);
+    if (errno != 0 || end == value || *end != '\0' ||
+            parsed == 0 || parsed > SIZE_MAX) {
+        return 0;
+    }
+
+    *result = (size_t)parsed;
+    return 1;
+}
+
+int main(int argc, char *argv[]) {
+    const char *mutation = DEFAULT_MUTATION;
+    size_t batches = N_BATCHES;
+    size_t batch_size = CIPHERTEXTS_PER_BATCH;
+    int run_correctness = 0;
+
+    for (int i = 1; i < argc; ++i) {
+        if (strcmp(argv[i], "--correctness") == 0) {
+            run_correctness = 1;
+        } else if (strcmp(argv[i], "--mutation") == 0 && i + 1 < argc) {
+            mutation = argv[++i];
+        } else if (strcmp(argv[i], "--batches") == 0 && i + 1 < argc) {
+            if (!parse_positive_size(argv[++i], &batches)) {
+                fprintf(stderr, "--batches must be a positive integer.\n");
+                return EXIT_FAILURE;
+            }
+        } else if (strcmp(argv[i], "--batch-size") == 0 && i + 1 < argc) {
+            if (!parse_positive_size(argv[++i], &batch_size)) {
+                fprintf(stderr, "--batch-size must be a positive integer.\n");
+                return EXIT_FAILURE;
+            }
+        } else if (strcmp(argv[i], "--help") == 0 ||
+                strcmp(argv[i], "-h") == 0) {
+            printf(
+                "Usage: %s [--correctness] [--mutation first-bit|last-bit|random-bits] "
+                "[--batches N] [--batch-size B]\n",
+                argv[0]);
+            return EXIT_SUCCESS;
+        } else {
+            fprintf(stderr,
+                    "Usage: %s [--correctness] [--mutation first-bit|last-bit|random-bits] "
+                    "[--batches N] [--batch-size B]\n",
+                    argv[0]);
+            return EXIT_FAILURE;
+        }
+    }
+
+    if (!mutation_is_supported(mutation)) {
+        fprintf(stderr,
+                "Unsupported mutation method: %s. Choose first-bit, last-bit, or random-bits.\n",
+                mutation);
         return EXIT_FAILURE;
     }
 
-    return run();
+    if (run_correctness) {
+        return verify_correctness(mutation, batches, batch_size);
+    }
+    return run(mutation, batches, batch_size);
 }

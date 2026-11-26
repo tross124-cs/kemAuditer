@@ -4,7 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 
-#define RESULTS_FILE "timing_results.json"
+#define RESULTS_FILE_FORMAT "timing_results_ml-kem-%d_%s_n%zu_b%zu.json"
 
 static int write_array(FILE *file, const double *values, size_t count) {
     if (fputs("[\n", file) == EOF) {
@@ -26,24 +26,33 @@ int export_results(
     const double *valid,
     const double *invalid,
     size_t n,
-    size_t b) {
+    size_t b,
+    const char *mutation) {
     FILE *file;
     int success;
+    int path_length;
+    char results_file[128];
 
-    if (valid == NULL || invalid == NULL) {
+    if (valid == NULL || invalid == NULL || mutation == NULL) {
         fprintf(stderr, "Cannot export missing experiment results.\n");
+        return 0;
+    }
+    path_length = snprintf(results_file, sizeof(results_file),
+                           RESULTS_FILE_FORMAT, MLKEM_LEVEL, mutation, n, b);
+    if (path_length < 0 || (size_t)path_length >= sizeof(results_file)) {
+        fprintf(stderr, "Results file path is too long.\n");
         return 0;
     }
 
 #ifdef _WIN32
-    if (fopen_s(&file, RESULTS_FILE, "w") != 0) {
+    if (fopen_s(&file, results_file, "w") != 0) {
         file = NULL;
     }
 #else
-    file = fopen(RESULTS_FILE, "w");
+    file = fopen(results_file, "w");
 #endif
     if (file == NULL) {
-        perror("Failed to create " RESULTS_FILE);
+        perror("Failed to create results file");
         return 0;
     }
 
@@ -51,26 +60,27 @@ int export_results(
         fprintf(file,
                 "{\n"
                 "  \"algorithm\": \"%s\",\n"
+                "  \"mutation\": \"%s\",\n"
                 "  \"N\": %zu,\n"
                 "  \"B\": %zu,\n"
                 "  \"valid\": ",
-                KEM_ALGORITHM_NAME, n, b) >= 0 &&
+                KEM_ALGORITHM_NAME, mutation, n, b) >= 0 &&
         write_array(file, valid, n) &&
         fputs(",\n  \"invalid\": ", file) != EOF &&
         write_array(file, invalid, n) &&
         fputs("\n}\n", file) != EOF;
 
     if (!success) {
-        fprintf(stderr, "Failed to write results to " RESULTS_FILE ".\n");
+        fprintf(stderr, "Failed to write results to %s.\n", results_file);
     }
     if (fclose(file) != 0) {
-        perror("Failed to close " RESULTS_FILE);
+        perror("Failed to close results file");
         success = 0;
     }
     if (!success) {
         return 0;
     }
 
-    printf("Results saved to " RESULTS_FILE "\n");
+    printf("Results saved to %s\n", results_file);
     return 1;
 }

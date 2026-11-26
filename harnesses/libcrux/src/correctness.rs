@@ -2,10 +2,8 @@ use libcrux_ml_kem::{KEY_GENERATION_SEED_SIZE, MlKemSharedSecret, SHARED_SECRET_
 use rand::{TryRng, rngs::SysRng};
 
 use crate::kem::{Kem, MlKem512, MlKem768, MlKem1024};
+use crate::mutation::{MutationMethod, alter_ciphertext};
 use crate::parameter_set::ParameterSet;
-
-const N: usize = 100;
-const B: usize = 100;
 
 fn random_array<const L: usize>() -> [u8; L] {
     let mut rng = SysRng;
@@ -13,15 +11,6 @@ fn random_array<const L: usize>() -> [u8; L] {
     rng.try_fill_bytes(&mut seed)
         .expect("System random number generator failed");
     seed
-}
-
-fn alter_ciphertext<C>(ciphertext: &C) -> C
-where
-    C: Clone + std::ops::IndexMut<usize, Output = u8>,
-{
-    let mut modified = ciphertext.clone();
-    modified[0] ^= 0x01;
-    modified
 }
 
 fn secrets_equal(left: &MlKemSharedSecret, right: &MlKemSharedSecret) -> bool {
@@ -33,20 +22,25 @@ fn secrets_equal(left: &MlKemSharedSecret, right: &MlKemSharedSecret) -> bool {
         == 0
 }
 
-fn run_for<K: Kem>(parameter_set: ParameterSet) -> bool {
+fn run_for<K: Kem>(
+    parameter_set: ParameterSet,
+    mutation: MutationMethod,
+    batches: usize,
+    batch_size: usize,
+) -> Result<bool, String> {
     let mut accepted_secret_mismatches = 0;
     let mut rejected_secret_matches = 0;
 
-    for _ in 0..N {
+    for _ in 0..batches {
         let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
-        let mut samples = Vec::with_capacity(B);
+        let mut samples = Vec::with_capacity(batch_size);
 
-        for _ in 0..B {
+        for _ in 0..batch_size {
             let (valid_ciphertext, original_secret) = K::encapsulate(
                 K::public_key(&key_pair),
                 random_array::<SHARED_SECRET_SIZE>(),
             );
-            let invalid_ciphertext = alter_ciphertext(&valid_ciphertext);
+            let invalid_ciphertext = alter_ciphertext(&valid_ciphertext, mutation)?;
             samples.push((original_secret, valid_ciphertext, invalid_ciphertext));
         }
 
@@ -71,22 +65,29 @@ fn run_for<K: Kem>(parameter_set: ParameterSet) -> bool {
             accepted_secret_mismatches,
             rejected_secret_matches
         );
-        return false;
+        return Ok(false);
     }
 
     println!(
         "{} correctness verified across {} batches of {} ciphertexts.",
         parameter_set.algorithm_name(),
-        N,
-        B
+        batches,
+        batch_size
     );
-    true
+    Ok(true)
 }
 
-pub fn run(parameter_set: ParameterSet) -> bool {
+pub fn run(
+    parameter_set: ParameterSet,
+    mutation: MutationMethod,
+    batches: usize,
+    batch_size: usize,
+) -> Result<bool, String> {
     match parameter_set {
-        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set),
-        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set),
-        ParameterSet::MlKem1024 => run_for::<MlKem1024>(parameter_set),
+        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set, mutation, batches, batch_size),
+        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set, mutation, batches, batch_size),
+        ParameterSet::MlKem1024 => {
+            run_for::<MlKem1024>(parameter_set, mutation, batches, batch_size)
+        }
     }
 }

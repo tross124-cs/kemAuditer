@@ -1,6 +1,8 @@
 #ifndef EXPERIMENT_H
 #define EXPERIMENT_H
 
-int run(void);
+#include <stddef.h>
+
+int run(const char *mutation, size_t batches, size_t batch_size);
 
 #endif

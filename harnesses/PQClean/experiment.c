@@ -5,6 +5,7 @@
 #include "export.h"
 #include "experiment.h"
 #include "kem_config.h"
+#include "mutation.h"
 
 #include <stdio.h>
 #include <stdint.h>
@@ -15,9 +16,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
-
-#define N_BATCHES 100U
-#define CIPHERTEXTS_PER_BATCH 100U
 
 static volatile uint8_t result_sink;
 
@@ -54,8 +52,12 @@ static double timer_elapsed_seconds(const timer_point *start, const timer_point 
 }
 #endif
 
-static int warmup(uint8_t *public_key, uint8_t *secret_key) {
+static int warmup(
+    uint8_t *public_key,
+    uint8_t *secret_key,
+    const char *mutation) {
     uint8_t ciphertext[KEM_CRYPTO_CIPHERTEXTBYTES];
+    uint8_t invalid_ciphertext[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
     uint8_t decapsulated_secret[KEM_CRYPTO_BYTES];
 
@@ -66,8 +68,12 @@ static int warmup(uint8_t *public_key, uint8_t *secret_key) {
     }
 
     result_sink ^= decapsulated_secret[0];
-    ciphertext[0] ^= 0x01;
-    if (KEM_DECAPSULATE(decapsulated_secret, ciphertext, secret_key) != 0) {
+    if (!mutate_ciphertext(
+            invalid_ciphertext,
+            ciphertext,
+            KEM_CRYPTO_CIPHERTEXTBYTES,
+            mutation) ||
+            KEM_DECAPSULATE(decapsulated_secret, invalid_ciphertext, secret_key) != 0) {
         return 0;
     }
 
@@ -80,6 +86,7 @@ static int measure_sample(
     const uint8_t *secret_key,
     const uint8_t *ciphertexts,
     uint8_t *decapsulated_secrets,
+    size_t batch_size,
     double *nanoseconds_per_ciphertext) {
     timer_point start;
     timer_point end;
@@ -88,7 +95,7 @@ static int measure_sample(
         return 0;
     }
 
-    for (size_t i = 0; i < CIPHERTEXTS_PER_BATCH; ++i) {
+    for (size_t i = 0; i < batch_size; ++i) {
         const uint8_t *ciphertext =
             ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
         uint8_t *decapsulated_secret =
@@ -103,16 +110,16 @@ static int measure_sample(
         return 0;
     }
 
-    for (size_t i = 0; i < CIPHERTEXTS_PER_BATCH; ++i) {
+    for (size_t i = 0; i < batch_size; ++i) {
         result_sink ^= decapsulated_secrets[i * KEM_CRYPTO_BYTES];
     }
 
     *nanoseconds_per_ciphertext =
-        timer_elapsed_seconds(&start, &end) * 1000000000.0 / CIPHERTEXTS_PER_BATCH;
+        timer_elapsed_seconds(&start, &end) * 1000000000.0 / batch_size;
     return 1;
 }
 
-int run(void) {
+int run(const char *mutation, size_t batches, size_t batch_size) {
     uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
     uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
@@ -121,6 +128,8 @@ int run(void) {
     uint8_t *decapsulated_secrets = NULL;
     double *valid_results = NULL;
     double *invalid_results = NULL;
+    size_t ciphertexts_size;
+    size_t secrets_size;
     int status = EXIT_FAILURE;
 
     if (!timer_initialize()) {
@@ -128,14 +137,21 @@ int run(void) {
         return status;
     }
 
-    valid_ciphertexts = malloc(
-        CIPHERTEXTS_PER_BATCH * KEM_CRYPTO_CIPHERTEXTBYTES);
-    invalid_ciphertexts = malloc(
-        CIPHERTEXTS_PER_BATCH * KEM_CRYPTO_CIPHERTEXTBYTES);
-    decapsulated_secrets = malloc(
-        CIPHERTEXTS_PER_BATCH * KEM_CRYPTO_BYTES);
-    valid_results = malloc(N_BATCHES * sizeof(*valid_results));
-    invalid_results = malloc(N_BATCHES * sizeof(*invalid_results));
+    if (batches == 0 || batch_size == 0 ||
+            batch_size > SIZE_MAX / KEM_CRYPTO_CIPHERTEXTBYTES ||
+            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES ||
+            batches > SIZE_MAX / sizeof(*valid_results)) {
+        fprintf(stderr, "Experiment workload is out of range.\n");
+        goto cleanup;
+    }
+
+    ciphertexts_size = batch_size * KEM_CRYPTO_CIPHERTEXTBYTES;
+    secrets_size = batch_size * KEM_CRYPTO_BYTES;
+    valid_ciphertexts = malloc(ciphertexts_size);
+    invalid_ciphertexts = malloc(ciphertexts_size);
+    decapsulated_secrets = malloc(secrets_size);
+    valid_results = malloc(batches * sizeof(*valid_results));
+    invalid_results = malloc(batches * sizeof(*invalid_results));
 
     if (valid_ciphertexts == NULL || invalid_ciphertexts == NULL ||
             decapsulated_secrets == NULL || valid_results == NULL ||
@@ -146,18 +162,18 @@ int run(void) {
 
     srand((unsigned int)time(NULL));
 
-    if (!warmup(public_key, secret_key)) {
+    if (!warmup(public_key, secret_key, mutation)) {
         fprintf(stderr, "PQClean warmup operation failed.\n");
         goto cleanup;
     }
 
-    for (size_t batch = 0; batch < N_BATCHES; ++batch) {
+    for (size_t batch = 0; batch < batches; ++batch) {
         if (KEM_KEYPAIR(public_key, secret_key) != 0) {
             fprintf(stderr, "PQClean keypair generation failed in batch %zu.\n", batch + 1);
             goto cleanup;
         }
 
-        for (size_t i = 0; i < CIPHERTEXTS_PER_BATCH; ++i) {
+        for (size_t i = 0; i < batch_size; ++i) {
             uint8_t *valid_ciphertext =
                 valid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
             uint8_t *invalid_ciphertext =
@@ -169,25 +185,32 @@ int run(void) {
             }
 
             result_sink ^= encapsulated_secret[0];
-            memcpy(
-                invalid_ciphertext,
-                valid_ciphertext,
-                KEM_CRYPTO_CIPHERTEXTBYTES);
-            invalid_ciphertext[0] ^= 0x01;
+            if (!mutate_ciphertext(
+                    invalid_ciphertext,
+                    valid_ciphertext,
+                    KEM_CRYPTO_CIPHERTEXTBYTES,
+                    mutation)) {
+                fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
+                goto cleanup;
+            }
         }
 
         if (rand() & 1) {
             if (!measure_sample(secret_key, valid_ciphertexts, decapsulated_secrets,
+                                batch_size,
                                 &valid_results[batch]) ||
                     !measure_sample(secret_key, invalid_ciphertexts, decapsulated_secrets,
+                                    batch_size,
                                     &invalid_results[batch])) {
                 fprintf(stderr, "Timed PQClean decapsulation failed in batch %zu.\n", batch + 1);
                 goto cleanup;
             }
         } else {
             if (!measure_sample(secret_key, invalid_ciphertexts, decapsulated_secrets,
+                                batch_size,
                                 &invalid_results[batch]) ||
                     !measure_sample(secret_key, valid_ciphertexts, decapsulated_secrets,
+                                    batch_size,
                                     &valid_results[batch])) {
                 fprintf(stderr, "Timed PQClean decapsulation failed in batch %zu.\n", batch + 1);
                 goto cleanup;
@@ -195,14 +218,14 @@ int run(void) {
         }
     }
 
-    if (!export_results(valid_results, invalid_results, N_BATCHES,
-                        CIPHERTEXTS_PER_BATCH)) {
+    if (!export_results(valid_results, invalid_results, batches,
+                        batch_size, mutation)) {
         goto cleanup;
     }
 
     printf("Timing experiment completed!\n");
-    printf("Valid measurements: %u\n", N_BATCHES);
-    printf("Invalid measurements: %u\n", N_BATCHES);
+    printf("Valid measurements: %zu\n", batches);
+    printf("Invalid measurements: %zu\n", batches);
     status = EXIT_SUCCESS;
 
 cleanup:
