@@ -1,0 +1,88 @@
+!IFNDEF MLKEM
+!ERROR MLKEM must be supplied as 512, 768, or 1024.
+!ENDIF
+!IF "$(MLKEM)" == "512"
+!ELSE
+!IF "$(MLKEM)" == "768"
+!ELSE
+!IF "$(MLKEM)" == "1024"
+!ELSE
+!ERROR MLKEM must be 512, 768, or 1024.
+!ENDIF
+!ENDIF
+!ENDIF
+
+!IFNDEF N
+!ERROR N must be supplied as the number of batches.
+!ENDIF
+!IFNDEF B
+!ERROR B must be supplied as the ciphertexts per batch.
+!ENDIF
+!IFNDEF MUTATION
+!ERROR MUTATION must be supplied as first-bit, last-bit, or random-bits.
+!ENDIF
+!IF "$(MUTATION)" == "first-bit"
+!ELSE
+!IF "$(MUTATION)" == "last-bit"
+!ELSE
+!IF "$(MUTATION)" == "random-bits"
+!ELSE
+!ERROR MUTATION must be first-bit, last-bit, or random-bits.
+!ENDIF
+!ENDIF
+!ENDIF
+
+CC=cl
+LINK=link
+AWSLC_DIR=aws-lc
+AWSLC_BUILD=$(AWSLC_DIR)\build
+AWSLC_LIBRARY=$(AWSLC_BUILD)\crypto\crypto.lib
+BUILD_TAG=$(MLKEM)-n$(N)-b$(B)-$(MUTATION)
+BUILD_DIR=build\$(BUILD_TAG)
+TARGET=$(BUILD_DIR)\kem-auditer-aws-lc.exe
+OBJECTS=$(BUILD_DIR)\main.obj \
+        $(BUILD_DIR)\kem.obj \
+        $(BUILD_DIR)\correctness.obj \
+        $(BUILD_DIR)\experiment.obj \
+        $(BUILD_DIR)\export.obj \
+        $(BUILD_DIR)\mutation.obj \
+        $(BUILD_DIR)\randombytes.obj
+
+INCLUDES=/I$(AWSLC_DIR)\include
+CFLAGS=/nologo /O2 /W4 /WX /MD $(INCLUDES) /DMLK_CONFIG_PARAMETER_SET=$(MLKEM) /DN_BATCHES=$(N) /DCIPHERTEXTS_PER_BATCH=$(B) /DDEFAULT_MUTATION=\"$(MUTATION)\"
+
+all: $(TARGET)
+
+$(TARGET): $(OBJECTS) $(AWSLC_LIBRARY)
+    $(LINK) /nologo /OUT:$@ $(OBJECTS) $(AWSLC_LIBRARY) bcrypt.lib ws2_32.lib
+
+$(BUILD_DIR)\main.obj: main.c correctness.h experiment.h kem_config.h mutation.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c main.c /Fo$@
+
+$(BUILD_DIR)\kem.obj: kem.c kem.h kem_config.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c kem.c /Fo$@
+
+$(BUILD_DIR)\correctness.obj: correctness.c correctness.h kem.h mutation.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c correctness.c /Fo$@
+
+$(BUILD_DIR)\experiment.obj: experiment.c experiment.h export.h kem.h mutation.h randombytes.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c experiment.c /Fo$@
+
+$(BUILD_DIR)\export.obj: export.c export.h kem_config.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c export.c /Fo$@
+
+$(BUILD_DIR)\mutation.obj: mutation.c mutation.h randombytes.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c mutation.c /Fo$@
+
+$(BUILD_DIR)\randombytes.obj: randombytes.c randombytes.h
+    @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
+    $(CC) $(CFLAGS) /c randombytes.c /Fo$@
+
+clean:
+    -rmdir /s /q $(BUILD_DIR)
