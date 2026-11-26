@@ -20,6 +20,7 @@ bin-release/
 # should NOT be excluded as they contain compiler settings and other important
 # information for Eclipse / Flash Builder.
 harnesses/PQClean/PQClean/
+harnesses/liboqs/liboqs/
 
 # Rust build artifacts
 harnesses/libcrux/target/
