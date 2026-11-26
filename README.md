@@ -12,3 +12,6 @@ The compiled harnesses also support build-time defaults through
 ``KEMAUDITER_BATCH_SIZE`. PQClean and mlkem-native accept NMAKE variables
 `MLKEM`, `N`, `B`, and `MUTATION`; Libcrux reads the same environment variables
 in its build script. liboqs is a Python harness, so its settings are runtime-only.
+Each harness writes standardized raw timing JSON files to its own `results/`
+directory, with filenames that distinguish the library, level, mutation, N,
+and B.

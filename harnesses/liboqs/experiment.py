@@ -19,6 +19,11 @@ from parameters import (
 from results import write_timing_results
 
 
+HARNESS_DIR = Path(__file__).resolve().parent
+RESULTS_DIR = HARNESS_DIR / "results"
+LIBRARY_NAME = HARNESS_DIR.name
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     add_parameter_set_argument(parser)
@@ -27,7 +32,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output",
         type=Path,
-        help="JSON output path (defaults to one file per parameter set, mutation, and workload)",
+        help="JSON filename saved inside results/ (default includes the run settings)",
     )
     return parser
 
@@ -84,6 +89,13 @@ def main() -> int:
     args = parser.parse_args()
     settings = resolve_arguments(parser, args)
 
+    if args.output is not None and (
+        args.output.is_absolute()
+        or args.output.name in ("", ".", "..")
+        or args.output.name != str(args.output)
+    ):
+        parser.error("--output must be a filename saved inside results/")
+
     algorithm = algorithm_name(settings.level)
     if algorithm not in oqs.get_enabled_kem_mechanisms():
         parser.error(
@@ -97,13 +109,16 @@ def main() -> int:
         settings.batch_size,
         settings.mutation,
     )
-    output_path = args.output or Path(
-        f"timing_results_{algorithm.lower()}_{settings.mutation}_"
+    output_filename = args.output or Path(
+        f"timing_results_{LIBRARY_NAME}_{algorithm.lower()}_{settings.mutation}_"
         f"n{settings.batches}_b{settings.batch_size}.json"
     )
+    output_path = RESULTS_DIR / output_filename
     write_timing_results(
         output_path,
+        LIBRARY_NAME,
         algorithm,
+        int(settings.level),
         settings.batches,
         settings.batch_size,
         settings.mutation,

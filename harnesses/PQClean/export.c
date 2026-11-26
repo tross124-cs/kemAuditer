@@ -4,7 +4,44 @@
 #include <math.h>
 #include <stdio.h>
 
-#define RESULTS_FILE_FORMAT "timing_results_ml-kem-%d_%s_n%zu_b%zu.json"
+#ifdef _WIN32
+#include <windows.h>
+#define RESULTS_DIRECTORY "results"
+#define RESULTS_FILE_FORMAT \
+    "results\\timing_results_%s_ml-kem-%d_%s_n%zu_b%zu.json"
+#else
+#include <errno.h>
+#include <sys/stat.h>
+#define RESULTS_DIRECTORY "results"
+#define RESULTS_FILE_FORMAT \
+    "results/timing_results_%s_ml-kem-%d_%s_n%zu_b%zu.json"
+#endif
+
+static int ensure_results_directory(void) {
+#ifdef _WIN32
+    DWORD attributes;
+
+    if (CreateDirectoryA(RESULTS_DIRECTORY, NULL)) {
+        return 1;
+    }
+    if (GetLastError() != ERROR_ALREADY_EXISTS) {
+        return 0;
+    }
+    attributes = GetFileAttributesA(RESULTS_DIRECTORY);
+    return attributes != INVALID_FILE_ATTRIBUTES &&
+           (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#else
+    struct stat status;
+
+    if (mkdir(RESULTS_DIRECTORY, 0777) == 0) {
+        return 1;
+    }
+    if (errno != EEXIST || stat(RESULTS_DIRECTORY, &status) != 0) {
+        return 0;
+    }
+    return S_ISDIR(status.st_mode);
+#endif
+}
 
 static int write_array(FILE *file, const double *values, size_t count) {
     if (fputs("[\n", file) == EOF) {
@@ -31,14 +68,19 @@ int export_results(
     FILE *file;
     int success;
     int path_length;
-    char results_file[128];
+    char results_file[192];
 
     if (valid == NULL || invalid == NULL || mutation == NULL) {
         fprintf(stderr, "Cannot export missing experiment results.\n");
         return 0;
     }
+    if (!ensure_results_directory()) {
+        fprintf(stderr, "Failed to create or access the results directory.\n");
+        return 0;
+    }
     path_length = snprintf(results_file, sizeof(results_file),
-                           RESULTS_FILE_FORMAT, MLKEM_LEVEL, mutation, n, b);
+                           RESULTS_FILE_FORMAT,
+                           KEM_LIBRARY_NAME, MLKEM_LEVEL, mutation, n, b);
     if (path_length < 0 || (size_t)path_length >= sizeof(results_file)) {
         fprintf(stderr, "Results file path is too long.\n");
         return 0;
@@ -60,11 +102,14 @@ int export_results(
         fprintf(file,
                 "{\n"
                 "  \"algorithm\": \"%s\",\n"
+                "  \"library\": \"%s\",\n"
+                "  \"level\": %d,\n"
                 "  \"mutation\": \"%s\",\n"
                 "  \"N\": %zu,\n"
                 "  \"B\": %zu,\n"
                 "  \"valid\": ",
-                KEM_ALGORITHM_NAME, mutation, n, b) >= 0 &&
+                KEM_ALGORITHM_NAME, KEM_LIBRARY_NAME, MLKEM_LEVEL,
+                mutation, n, b) >= 0 &&
         write_array(file, valid, n) &&
         fputs(",\n  \"invalid\": ", file) != EOF &&
         write_array(file, invalid, n) &&

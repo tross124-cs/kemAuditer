@@ -5,6 +5,8 @@
 #define MLKEM_LEVEL 512
 #endif
 
+#define KEM_LIBRARY_NAME "PQClean"
+
 #if MLKEM_LEVEL == 512
 #include "PQClean/crypto_kem/ml-kem-512/clean/api.h"
 #define KEM_ALGORITHM_NAME PQCLEAN_MLKEM512_CLEAN_CRYPTO_ALGNAME

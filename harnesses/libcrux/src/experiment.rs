@@ -80,6 +80,7 @@ fn run_for<K: Kem>(
         &valid_results,
         &invalid_results,
         parameter_set.algorithm_name(),
+        parameter_set.level(),
         mutation.as_str(),
         batches,
         batch_size,

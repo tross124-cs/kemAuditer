@@ -18,8 +18,10 @@ Compile-time settings can also be given directly to NMAKE:
 nmake /f Makefile.Microsoft_nmake MLKEM=768 N=100 B=100 MUTATION=random-bits
 ```
 
-The selected mutation is used for correctness and timing. Results are named
-for the algorithm, mutation, N, and B so different runs are retained.
+The selected mutation is used for correctness and timing. Raw timing JSON is
+written under `results/` using a filename that includes the library, level,
+mutation, N, and B. Each file has the same metadata fields and raw `valid` and
+`invalid` sample arrays as the other harnesses.
 
 Bit positions are counted MSB-first across the ciphertext bytes:
 `first-bit` flips the first byte's high bit, `last-bit` flips the final byte's

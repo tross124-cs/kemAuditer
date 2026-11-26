@@ -22,9 +22,10 @@ for example:
 nmake /f Makefile.Microsoft_nmake MLKEM=768 N=100 B=100 MUTATION=random-bits
 ```
 
-Both correctness and timing use the selected mutation. The result JSON records
-`algorithm`, `mutation`, `N`, `B`, and raw valid/invalid nanoseconds-per-
-decapsulation samples. Its filename includes the level, mutation, N, and B.
+Both correctness and timing use the selected mutation. Raw timing JSON is
+written under `results/` with the same metadata fields and raw `valid` and
+`invalid` sample arrays as the other harnesses. The filename includes the
+library, level, mutation, N, and B.
 
 Mutation bit positions are MSB-first across the ciphertext bytes:
 `first-bit` flips the first byte's high bit, `last-bit` flips the final byte's

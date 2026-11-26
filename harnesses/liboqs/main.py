@@ -32,7 +32,7 @@ def main() -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        help="JSON output path (defaults to one file per parameter set, mutation, and workload)",
+        help="JSON filename saved inside results/ (default includes the run settings)",
     )
     args = parser.parse_args()
 
@@ -53,7 +53,7 @@ def main() -> int:
 
     experiment_arguments = list(shared_arguments)
     if args.output is not None:
-        experiment_arguments.extend(["--output", str(args.output.resolve())])
+        experiment_arguments.extend(["--output", str(args.output)])
     return run_script("experiment.py", experiment_arguments)
 
 

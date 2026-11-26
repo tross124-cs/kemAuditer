@@ -13,8 +13,10 @@ and config defaults. For compile-time defaults, set those environment
 variables before `cargo build`; the build script also embeds the current
 `config.json` values.
 
-The same mutation is used for correctness and timing. Results are named for
-the algorithm, mutation, N, and B.
+The same mutation is used for correctness and timing. Raw timing JSON is
+written under `results/` using a filename that includes the library, level,
+mutation, N, and B. Each file has the same metadata fields and raw `valid` and
+`invalid` sample arrays as the other harnesses.
 
 Bit positions are counted MSB-first across the ciphertext bytes:
 `first-bit` flips the first byte's high bit, `last-bit` flips the final byte's

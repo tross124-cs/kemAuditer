@@ -24,5 +24,7 @@ so its settings are runtime-only. Bit positions are counted MSB-first across
 the ciphertext bytes: first-bit flips the first byte's high bit and last-bit
 flips the final byte's low bit. `random-bits` XORs a non-empty random bit mask.
 The selected method is passed to both checks and recorded in the results
-filename. Results retain raw per-batch nanoseconds-per-decapsulation samples;
-no statistical summaries or tests are run.
+filename. Results are written to `results/` with the same metadata fields and
+raw `valid` and `invalid` sample arrays as the other harnesses; no statistical
+summaries or tests are run. `--output`, when used, accepts a filename saved
+inside that folder.

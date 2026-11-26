@@ -6,7 +6,9 @@ from pathlib import Path
 
 def write_timing_results(
     output_path: Path,
+    library: str,
     algorithm: str,
+    level: int,
     batches: int,
     batch_size: int,
     mutation: str,
@@ -14,12 +16,15 @@ def write_timing_results(
 ) -> None:
     results = {
         "algorithm": algorithm,
+        "library": library,
+        "level": level,
         "mutation": mutation,
         "N": batches,
         "B": batch_size,
         **timings,
     }
 
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     with output_path.open("w", encoding="utf-8") as output_file:
         json.dump(results, output_file, indent=2)
         output_file.write("\n")
