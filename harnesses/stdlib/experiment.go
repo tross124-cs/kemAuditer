@@ -1,0 +1,103 @@
+package main
+
+import (
+	"crypto/rand"
+	"fmt"
+	"time"
+)
+
+var resultSink byte
+
+// warmup exercises valid and mutated decapsulation before collecting timings.
+func warmup(level, mutation string) error {
+	keypair, err := generateKeypair(level)
+	if err != nil {
+		return fmt.Errorf("warmup keypair generation: %w", err)
+	}
+	ciphertext, sharedKey := keypair.encapsulate()
+	acceptedKey, err := keypair.decapsulate(ciphertext)
+	if err != nil {
+		return fmt.Errorf("warmup valid decapsulation: %w", err)
+	}
+	invalidCiphertext, err := mutateCiphertext(ciphertext, mutation)
+	if err != nil {
+		return fmt.Errorf("warmup ciphertext mutation: %w", err)
+	}
+	rejectedKey, err := keypair.decapsulate(invalidCiphertext)
+	if err != nil {
+		return fmt.Errorf("warmup mutated decapsulation: %w", err)
+	}
+	resultSink ^= sharedKey[0] ^ acceptedKey[0] ^ rejectedKey[0]
+	return nil
+}
+
+// measureSample times a full batch of decapsulations and returns ns per item.
+func measureSample(keypair *kemKeypair, ciphertexts [][]byte) (float64, error) {
+	started := time.Now()
+	for i, ciphertext := range ciphertexts {
+		sharedKey, err := keypair.decapsulate(ciphertext)
+		if err != nil {
+			return 0, fmt.Errorf("decapsulate ciphertext %d: %w", i+1, err)
+		}
+		resultSink ^= sharedKey[0]
+	}
+	return float64(time.Since(started).Nanoseconds()) / float64(len(ciphertexts)), nil
+}
+
+// runExperiment measures valid and invalid samples in randomized order per batch.
+func runExperiment(level, mutation string, batches, batchSize int) error {
+	if batches < 1 || batchSize < 1 {
+		return fmt.Errorf("batches and batch-size must be positive")
+	}
+	if err := warmup(level, mutation); err != nil {
+		return err
+	}
+
+	validResults := make([]float64, batches)
+	invalidResults := make([]float64, batches)
+	for batch := 0; batch < batches; batch++ {
+		keypair, err := generateKeypair(level)
+		if err != nil {
+			return fmt.Errorf("experiment batch %d: %w", batch+1, err)
+		}
+
+		validCiphertexts := make([][]byte, batchSize)
+		invalidCiphertexts := make([][]byte, batchSize)
+		for i := 0; i < batchSize; i++ {
+			ciphertext, sharedKey := keypair.encapsulate()
+			invalidCiphertext, err := mutateCiphertext(ciphertext, mutation)
+			if err != nil {
+				return fmt.Errorf("mutate experiment batch %d ciphertext %d: %w", batch+1, i+1, err)
+			}
+			validCiphertexts[i] = ciphertext
+			invalidCiphertexts[i] = invalidCiphertext
+			resultSink ^= sharedKey[0]
+		}
+
+		var order [1]byte
+		if _, err := rand.Read(order[:]); err != nil {
+			return fmt.Errorf("randomize sample order for batch %d: %w", batch+1, err)
+		}
+		first, second := validCiphertexts, invalidCiphertexts
+		firstResult, secondResult := &validResults[batch], &invalidResults[batch]
+		if order[0]&1 == 0 {
+			first, second = invalidCiphertexts, validCiphertexts
+			firstResult, secondResult = &invalidResults[batch], &validResults[batch]
+		}
+
+		*firstResult, err = measureSample(keypair, first)
+		if err != nil {
+			return fmt.Errorf("time first sample in batch %d: %w", batch+1, err)
+		}
+		*secondResult, err = measureSample(keypair, second)
+		if err != nil {
+			return fmt.Errorf("time second sample in batch %d: %w", batch+1, err)
+		}
+	}
+
+	if err := exportResults(level, mutation, batches, batchSize, validResults, invalidResults); err != nil {
+		return err
+	}
+	fmt.Printf("Timing experiment completed: %d valid and %d invalid measurements.\n", batches, batches)
+	return nil
+}
