@@ -1,0 +1,212 @@
+"""Build wolfSSL and the harness, verify correctness, then measure decapsulation."""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+
+HARNESS_DIR = Path(__file__).resolve().parent
+WOLFSSL_DIR = HARNESS_DIR / "wolfssl"
+BUILD_DIR = HARNESS_DIR / "build"
+WOLFSSL_BUILD_DIR = BUILD_DIR / "wolfssl-library"
+WOLFSSL_ARCHIVE_DIR = WOLFSSL_BUILD_DIR / "lib"
+sys.path.insert(0, str(HARNESS_DIR.parent))
+
+from configuration import load_configuration
+
+
+LEVELS = ("512", "768", "1024")
+MUTATIONS = ("first-bit", "last-bit", "random-bits")
+
+
+def run_command(command: list[str], cwd: Path = HARNESS_DIR) -> int:
+    """Run a command and report launch failures as a nonzero result."""
+    try:
+        return subprocess.run(command, cwd=cwd, check=False).returncode
+    except OSError as error:
+        print(f"Could not run {command[0]}: {error}", file=sys.stderr)
+        return 1
+
+
+def build_wolfssl() -> Path | None:
+    """Configure wolfSSL with ML-KEM and return its static library path."""
+    if not (WOLFSSL_DIR / "CMakeLists.txt").is_file():
+        print(
+            f"wolfSSL source checkout is missing at {WOLFSSL_DIR}",
+            file=sys.stderr,
+        )
+        return None
+
+    configure_result = run_command(
+        [
+            "cmake",
+            "-S",
+            str(WOLFSSL_DIR),
+            "-B",
+            str(WOLFSSL_BUILD_DIR),
+            "-G",
+            "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_ARCHIVE_OUTPUT_DIRECTORY=" + str(WOLFSSL_ARCHIVE_DIR),
+            "-DBUILD_SHARED_LIBS=OFF",
+            "-DWOLFSSL_MLKEM=yes",
+            "-DWOLFSSL_BUILD_OUT_OF_TREE=yes",
+            "-DWOLFSSL_CRYPT_TESTS=no",
+        ]
+    )
+    if configure_result:
+        return None
+
+    build_result = run_command(
+        [
+            "cmake",
+            "--build",
+            str(WOLFSSL_BUILD_DIR),
+            "--target",
+            "wolfssl",
+            "--config",
+            "Release",
+        ]
+    )
+    if build_result:
+        return None
+
+    libraries = list(WOLFSSL_BUILD_DIR.rglob("wolfssl.lib"))
+    libraries.extend(WOLFSSL_BUILD_DIR.rglob("libwolfssl.a"))
+    if len(libraries) != 1:
+        print(
+            "Expected one static wolfSSL library after build, found "
+            f"{len(libraries)}.",
+            file=sys.stderr,
+        )
+        return None
+    return libraries[0]
+
+
+def build_harness(
+    library: Path,
+    level: str,
+    mutation: str,
+    batches: int,
+    batch_size: int,
+) -> Path | None:
+    """Build the harness with the compiler family used for wolfSSL."""
+    build_tag = f"{level}-n{batches}-b{batch_size}-{mutation}"
+    build_dir = BUILD_DIR / build_tag
+    executable = build_dir / "kem-auditer-wolfssl.exe"
+    build_dir.mkdir(parents=True, exist_ok=True)
+
+    if library.suffix.lower() == ".lib":
+        build_result = run_command(
+            [
+                "nmake",
+                "/f",
+                "Makefile.Microsoft_nmake",
+                f"MLKEM={level}",
+                f"N={batches}",
+                f"B={batch_size}",
+                f"MUTATION={mutation}",
+                f"WOLFSSL_LIB={library}",
+            ]
+        )
+    elif library.suffix.lower() == ".a":
+        build_result = run_command(
+            [
+                "gcc",
+                "-std=c11",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-D__USE_MINGW_ANSI_STDIO=1",
+                "-I",
+                str(WOLFSSL_BUILD_DIR),
+                "-I",
+                str(WOLFSSL_DIR),
+                f"-DMLK_CONFIG_PARAMETER_SET={level}",
+                f"-DN_BATCHES={batches}",
+                f"-DCIPHERTEXTS_PER_BATCH={batch_size}",
+                f'-DDEFAULT_MUTATION="{mutation}"',
+                "main.c",
+                "kem.c",
+                "correctness.c",
+                "experiment.c",
+                "export.c",
+                "mutation.c",
+                "randombytes.c",
+                str(library),
+                "-lws2_32",
+                "-lcrypt32",
+                "-ladvapi32",
+                "-o",
+                str(executable),
+            ]
+        )
+    else:
+        print(
+            f"Unsupported wolfSSL library format: {library}",
+            file=sys.stderr,
+        )
+        return None
+
+    if build_result:
+        return None
+    if not executable.is_file():
+        print(f"Harness build did not produce {executable}", file=sys.stderr)
+        return None
+    return executable
+
+
+def main() -> int:
+    """Resolve options, build both components, then run correctness before timing."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--level", choices=LEVELS)
+    parser.add_argument("--mutation", choices=MUTATIONS)
+    parser.add_argument("--batches", type=int)
+    parser.add_argument("--batch-size", type=int)
+    args = parser.parse_args()
+
+    try:
+        defaults = load_configuration()
+    except ValueError as error:
+        parser.error(str(error))
+
+    level = args.level or defaults.level
+    mutation = args.mutation or defaults.mutation
+    batches = args.batches if args.batches is not None else defaults.batches
+    batch_size = (
+        args.batch_size if args.batch_size is not None else defaults.batch_size
+    )
+    if batches < 1 or batch_size < 1:
+        parser.error("--batches and --batch-size must be greater than zero")
+
+    wolfssl_library = build_wolfssl()
+    if wolfssl_library is None:
+        return 1
+
+    executable = build_harness(
+        wolfssl_library, level, mutation, batches, batch_size
+    )
+    if executable is None:
+        return 1
+    shared_arguments = [
+        "--mutation",
+        mutation,
+        "--batches",
+        str(batches),
+        "--batch-size",
+        str(batch_size),
+    ]
+
+    correctness_result = run_command(
+        [str(executable), "--correctness", *shared_arguments]
+    )
+    if correctness_result:
+        return correctness_result
+
+    return run_command([str(executable), *shared_arguments])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

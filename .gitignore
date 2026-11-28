@@ -27,6 +27,8 @@ harnesses/mlkem-native/mlkem-native/
 harnesses/aws-lc/aws-lc/
 harnesses/kyber-k2so/kyber-k2so/
 harnesses/circl/circl/
+harnesses/wolfSSL/wolfssl/
+harnesses/wolfSSL/build/
 
 analysis/__pycache__/
 harnesses/*/__pycache__/
