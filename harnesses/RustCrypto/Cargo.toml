@@ -1,0 +1,12 @@
+[package]
+name = "RustCrypto"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ml-kem = { version = "0.3.4", features = ["getrandom"] }
+getrandom = "0.4.3"
+serde_json = "1.0.154"
+
+[build-dependencies]
+serde_json = "1.0.154"

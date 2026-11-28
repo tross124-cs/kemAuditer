@@ -38,6 +38,7 @@ harnesses/*/results/
 
 # Rust build artifacts
 harnesses/libcrux/target/
+harnesses/RustCrypto/target/
 
 # IDE/editor files
 .vscode/
