@@ -13,7 +13,6 @@ def main() -> int:
     result_files = sorted(
         [
             *(ROOT_DIR / "harnesses").glob("*/results/*.json"),
-            *(ROOT_DIR / "bouncycastle").glob("results/*.json"),
         ]
     )
     if not result_files:

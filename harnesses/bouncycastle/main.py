@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 HARNESS_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(HARNESS_DIR.parent / "harnesses"))
+sys.path.insert(0, str(HARNESS_DIR.parent))
 
 from configuration import load_configuration
 

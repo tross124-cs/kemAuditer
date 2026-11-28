@@ -24,6 +24,7 @@ HARNESS_LEVELS = {
     "mlkem-native": LEVELS,
     "aws-lc": LEVELS,
     "bouncycastle": LEVELS,
+    "ml-kem-C++": LEVELS,
     "pq-crystals": LEVELS,
     "kyber-k2so": LEVELS,
     "stdlib": ("768", "1024"),
@@ -33,7 +34,6 @@ HARNESS_DIRS = {
     harness: HARNESS_ROOT / harness
     for harness in HARNESS_LEVELS
 }
-HARNESS_DIRS["bouncycastle"] = ROOT_DIR / "bouncycastle"
 HARNESS_DIRS["pq-crystals"] = HARNESS_ROOT / "pq-crystals"
 HARNESS_ALGORITHMS = {"pq-crystals": "Kyber"}
 

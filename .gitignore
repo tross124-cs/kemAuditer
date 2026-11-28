@@ -23,6 +23,7 @@ bin-release/
 # information for Eclipse / Flash Builder.
 harnesses/PQClean/PQClean/
 pq-crystals/kyber/
+ml-kem-C++/ml-kem/
 harnesses/liboqs/liboqs/
 harnesses/mlkem-native/mlkem-native/
 harnesses/aws-lc/aws-lc/
@@ -36,8 +37,9 @@ harnesses/*/__pycache__/
 harnesses/__pycache__/
 
 harnesses/*/results/
-bouncycastle/target/
-bouncycastle/results/
+harnesses/ml-kem-C++/build/
+ml-kem-C++/ml-kem/build/
+harnesses/bouncycastle/target/
 
 # Rust build artifacts
 harnesses/libcrux/target/
