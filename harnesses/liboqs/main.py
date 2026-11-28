@@ -30,8 +30,8 @@ def run_script(script: str, arguments: list[str]) -> int:
     ).returncode
 
 
+# Run correctness, then run timing only after correctness passes.
 def main() -> int:
-    """Run correctness, then run timing only after correctness passes."""
     parser = argparse.ArgumentParser(description=__doc__)
     add_parameter_set_argument(parser)
     add_workload_arguments(parser)

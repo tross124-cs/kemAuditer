@@ -26,8 +26,8 @@ def run_command(command: list[str]) -> int:
     return subprocess.run(command, cwd=HARNESS_DIR, check=False).returncode
 
 
+# Resolve configuration, run Rust correctness, then the Rust timing run.
 def main() -> int:
-    """Resolve configuration, run Rust correctness, then the Rust timing run."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--level",

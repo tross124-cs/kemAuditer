@@ -8,6 +8,7 @@ import (
 	"github.com/cloudflare/circl/kem"
 )
 
+// resultSink keeps decapsulation outputs observable to the compiler.
 var resultSink byte
 
 // warmup exercises valid and mutated decapsulation before collecting timings.

@@ -25,14 +25,14 @@ fn secrets_equal(left: &MlKemSharedSecret, right: &MlKemSharedSecret) -> bool {
         == 0
 }
 
+// Fail when a valid ciphertext yields the wrong secret or an invalid
+// ciphertext yields the original secret.
 fn run_for<K: Kem>(
     parameter_set: ParameterSet,
     mutation: MutationMethod,
     batches: usize,
     batch_size: usize,
 ) -> Result<bool, String> {
-    // Fail when a valid ciphertext yields the wrong secret or an invalid
-    // ciphertext yields the original secret.
     let mut accepted_secret_mismatches = 0;
     let mut rejected_secret_matches = 0;
 

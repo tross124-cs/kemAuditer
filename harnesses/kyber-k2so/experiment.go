@@ -6,6 +6,7 @@ import (
 	"time"
 )
 
+// resultSink keeps decapsulation outputs observable to the compiler.
 var resultSink byte
 
 func warmup(operations kemOperations, mutation string) error {

@@ -18,10 +18,12 @@
 #include <windows.h>
 #endif
 
+/* Keep decapsulation outputs observable so the compiler retains the work. */
 static volatile uint8_t result_sink;
 
 #ifdef _WIN32
 typedef LARGE_INTEGER timer_point;
+/* Cached QueryPerformanceCounter ticks per second. */
 static LARGE_INTEGER timer_frequency;
 
 /* Cache the high-resolution Windows counter frequency. */

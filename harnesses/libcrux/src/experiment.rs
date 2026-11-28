@@ -10,8 +10,8 @@ use crate::kem::{Kem, MlKem512, MlKem768, MlKem1024};
 use crate::mutation::{MutationMethod, alter_ciphertext};
 use crate::parameter_set::ParameterSet;
 
+// Fill a fixed-size seed from the system random number generator.
 fn random_array<const L: usize>() -> [u8; L] {
-    // System randomness supplies key-generation and encapsulation seeds.
     let mut rng = SysRng;
     let mut seed = [0u8; L];
     rng.try_fill_bytes(&mut seed)
@@ -19,8 +19,8 @@ fn random_array<const L: usize>() -> [u8; L] {
     seed
 }
 
+// Warm up valid and invalid decapsulation paths before timed batches.
 fn warmup<K: Kem>(mutation: MutationMethod) -> Result<(), String> {
-    // Warm up valid and invalid decapsulation paths before timed batches.
     let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
     let (ciphertext, _) = K::encapsulate(
         K::public_key(&key_pair),

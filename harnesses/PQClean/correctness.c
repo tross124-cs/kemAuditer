@@ -19,11 +19,11 @@ static int secrets_equal(
     return difference == 0;
 }
 
+/* Verify valid-secret recovery and implicit rejection for every ciphertext. */
 int verify_correctness(
     const char *mutation,
     size_t batches,
     size_t batch_size) {
-    /* For each valid/invalid pair, verify the secret and implicit rejection. */
     uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
     uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
     uint8_t accepted_secret[KEM_CRYPTO_BYTES];

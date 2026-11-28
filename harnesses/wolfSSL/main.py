@@ -20,8 +20,8 @@ LEVELS = ("512", "768", "1024")
 MUTATIONS = ("first-bit", "last-bit", "random-bits")
 
 
+# Run a command and report launch failures as a nonzero result.
 def run_command(command: list[str], cwd: Path = HARNESS_DIR) -> int:
-    """Run a command and report launch failures as a nonzero result."""
     try:
         return subprocess.run(command, cwd=cwd, check=False).returncode
     except OSError as error:
@@ -29,8 +29,8 @@ def run_command(command: list[str], cwd: Path = HARNESS_DIR) -> int:
         return 1
 
 
+# Configure wolfSSL with ML-KEM and return its static library path.
 def build_wolfssl() -> Path | None:
-    """Configure wolfSSL with ML-KEM and return its static library path."""
     if not (WOLFSSL_DIR / "CMakeLists.txt").is_file():
         print(
             f"wolfSSL source checkout is missing at {WOLFSSL_DIR}",
@@ -84,6 +84,7 @@ def build_wolfssl() -> Path | None:
     return libraries[0]
 
 
+# Build the harness with the compiler family used for wolfSSL.
 def build_harness(
     library: Path,
     level: str,
@@ -91,7 +92,6 @@ def build_harness(
     batches: int,
     batch_size: int,
 ) -> Path | None:
-    """Build the harness with the compiler family used for wolfSSL."""
     build_tag = f"{level}-n{batches}-b{batch_size}-{mutation}"
     build_dir = BUILD_DIR / build_tag
     executable = build_dir / "kem-auditer-wolfssl.exe"
@@ -158,8 +158,8 @@ def build_harness(
     return executable
 
 
+# Resolve options, build both components, then run correctness before timing.
 def main() -> int:
-    """Resolve options, build both components, then run correctness before timing."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--level", choices=LEVELS)
     parser.add_argument("--mutation", choices=MUTATIONS)

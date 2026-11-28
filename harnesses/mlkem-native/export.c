@@ -17,8 +17,8 @@
     "results/timing_results_%s_ml-kem-%d_%s_n%zu_b%zu.json"
 #endif
 
+/* Create results/ if needed and verify that it is a directory. */
 static int ensure_results_directory(void) {
-    /* Create results/ if needed and verify that it is a directory. */
 #ifdef _WIN32
     DWORD attributes;
 
@@ -60,13 +60,13 @@ static int write_array(FILE *file, const double *values, size_t count) {
     return fputs("  ]", file) != EOF;
 }
 
+/* Write the algorithm, level, N, B, mutation, and raw sample arrays. */
 int export_results(
     const double *valid,
     const double *invalid,
     size_t batches,
     size_t batch_size,
     const char *mutation) {
-    /* Write the algorithm, level, N, B, mutation, and raw sample arrays. */
     FILE *file;
     int success;
     int path_length;

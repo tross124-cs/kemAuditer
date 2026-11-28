@@ -5,8 +5,8 @@ import oqs
 from parameters import PARAMETER_LEVELS, algorithm_name
 
 
+# Print liboqs version and availability of every supported ML-KEM level.
 def main() -> int:
-    """Print liboqs version and availability of every supported ML-KEM level."""
     enabled = set(oqs.get_enabled_kem_mechanisms())
     missing = []
 

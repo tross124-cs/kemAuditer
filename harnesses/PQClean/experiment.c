@@ -17,10 +17,12 @@
 #include <windows.h>
 #endif
 
+/* Keep decapsulation outputs observable so the compiler retains the work. */
 static volatile uint8_t result_sink;
 
 #ifdef _WIN32
 typedef LARGE_INTEGER timer_point;
+/* Cached QueryPerformanceCounter ticks per second. */
 static LARGE_INTEGER timer_frequency;
 
 static int timer_initialize(void) {
@@ -52,11 +54,11 @@ static double timer_elapsed_seconds(const timer_point *start, const timer_point 
 }
 #endif
 
+/* Exercise valid and invalid decapsulation before collecting measurements. */
 static int warmup(
     uint8_t *public_key,
     uint8_t *secret_key,
     const char *mutation) {
-    /* Exercise both decapsulation paths before collecting measurements. */
     uint8_t ciphertext[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t invalid_ciphertext[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
@@ -120,8 +122,8 @@ static int measure_sample(
     return 1;
 }
 
+/* Collect one average valid and invalid sample per batch. */
 int run(const char *mutation, size_t batches, size_t batch_size) {
-    /* Collect one average valid and invalid sample per batch. */
     uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
     uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
