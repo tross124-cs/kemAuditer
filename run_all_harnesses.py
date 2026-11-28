@@ -1,4 +1,4 @@
-"""Run every supported ML-KEM level/mutation combination for each harness."""
+"""Run every supported parameter-set/mutation combination for each harness."""
 
 import argparse
 import subprocess
@@ -24,6 +24,7 @@ HARNESS_LEVELS = {
     "mlkem-native": LEVELS,
     "aws-lc": LEVELS,
     "bouncycastle": LEVELS,
+    "pq-crystals": LEVELS,
     "kyber-k2so": LEVELS,
     "stdlib": ("768", "1024"),
     "circl": LEVELS,
@@ -33,6 +34,8 @@ HARNESS_DIRS = {
     for harness in HARNESS_LEVELS
 }
 HARNESS_DIRS["bouncycastle"] = ROOT_DIR / "bouncycastle"
+HARNESS_DIRS["pq-crystals"] = HARNESS_ROOT / "pq-crystals"
+HARNESS_ALGORITHMS = {"pq-crystals": "Kyber"}
 
 
 def build_matrix(batches: int, batch_size: int) -> list[tuple[str, list[str], Path]]:
@@ -62,7 +65,8 @@ def build_matrix(batches: int, batch_size: int) -> list[tuple[str, list[str], Pa
                     "--batch-size",
                     str(batch_size),
                 ]
-                matrix.append((f"{harness} ML-KEM-{level} {mutation}", command, harness_dir))
+                algorithm = HARNESS_ALGORITHMS.get(harness, "ML-KEM")
+                matrix.append((f"{harness} {algorithm}-{level} {mutation}", command, harness_dir))
     return matrix
 
 

@@ -2,11 +2,11 @@
 
 ## Shared harness configuration
 
-[`config.json`](./config.json) stores the default ML-KEM level, mutation,
+[`config.json`](./config.json) stores the default parameter-set level, mutation,
 number of batches (`batches` / N), and ciphertexts per batch (`batch_size` / B)
 for the PQClean, Libcrux, liboqs, mlkem-native, AWS-LC, Bouncy Castle,
-Kyber-K2SO, Go stdlib, and CIRCL harnesses. Runtime CLI flags override
-environment variables, which override the JSON defaults.
+pq-crystals Kyber, Kyber-K2SO, Go stdlib, and CIRCL harnesses. Runtime CLI
+flags override environment variables, which override the JSON defaults.
 
 The compiled harnesses also support build-time defaults through
 `KEMAUDITER_LEVEL`, `KEMAUDITER_MUTATION`, `KEMAUDITER_BATCHES`, and
@@ -33,5 +33,6 @@ It invokes each harness's `main.py` for every supported level/mutation pair,
 using N and B from `config.json` unless overridden with `--batches` and
 `--batch-size`. It continues after a failed combination and returns a nonzero
 exit code if any run fails. Use `--dry-run` to list the commands without
-executing them. Go stdlib skips ML-KEM-512 because `crypto/mlkem` does not
-implement that parameter set.
+executing them. The pq-crystals entry measures the original Round 3 Kyber
+reference implementation; it is not FIPS 203 ML-KEM. Go stdlib skips ML-KEM-512
+because `crypto/mlkem` does not implement that parameter set.

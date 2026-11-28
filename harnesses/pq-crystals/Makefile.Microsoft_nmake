@@ -1,0 +1,104 @@
+!IFNDEF LEVEL
+!ERROR LEVEL must be supplied as 512, 768, or 1024.
+!ENDIF
+
+!IF "$(LEVEL)" == "512"
+KYBER_K=2
+!ELSE
+!IF "$(LEVEL)" == "768"
+KYBER_K=3
+!ELSE
+!IF "$(LEVEL)" == "1024"
+KYBER_K=4
+!ELSE
+!ERROR LEVEL must be supplied as 512, 768, or 1024.
+!ENDIF
+!ENDIF
+!ENDIF
+
+!IFNDEF N
+!ERROR N must be supplied as the number of batches.
+!ENDIF
+
+!IFNDEF B
+!ERROR B must be supplied as the ciphertexts per batch.
+!ENDIF
+
+!IFNDEF MUTATION
+!ERROR MUTATION must be supplied as first-bit, last-bit, or random-bits.
+!ENDIF
+
+!IF "$(MUTATION)" == "first-bit"
+!ELSE
+!IF "$(MUTATION)" == "last-bit"
+!ELSE
+!IF "$(MUTATION)" == "random-bits"
+!ELSE
+!ERROR MUTATION must be first-bit, last-bit, or random-bits.
+!ENDIF
+!ENDIF
+!ENDIF
+
+CC=cl
+LINK=link
+KYBER_DIR=..\..\pq-crystals\kyber\ref
+CFLAGS=/nologo /O2 /W3 /DKYBER_K=$(KYBER_K) /DKYBER_LEVEL=$(LEVEL) /DN_BATCHES=$(N) /DCIPHERTEXTS_PER_BATCH=$(B) /DDEFAULT_MUTATION=\"$(MUTATION)\" /I"$(KYBER_DIR)"
+BUILD_TAG=$(LEVEL)-n$(N)-b$(B)-$(MUTATION)
+OBJECTS=main-$(BUILD_TAG).obj correctness-$(BUILD_TAG).obj experiment-$(BUILD_TAG).obj mutation-$(BUILD_TAG).obj export-$(BUILD_TAG).obj kyber-kem-$(BUILD_TAG).obj kyber-indcpa-$(BUILD_TAG).obj kyber-polyvec-$(BUILD_TAG).obj kyber-poly-$(BUILD_TAG).obj kyber-ntt-$(BUILD_TAG).obj kyber-cbd-$(BUILD_TAG).obj kyber-reduce-$(BUILD_TAG).obj kyber-verify-$(BUILD_TAG).obj kyber-fips202-$(BUILD_TAG).obj kyber-symmetric-$(BUILD_TAG).obj kyber-randombytes-$(BUILD_TAG).obj
+TARGET=kem-auditer-$(BUILD_TAG).exe
+
+all: $(TARGET)
+
+$(TARGET): $(OBJECTS)
+    $(LINK) /nologo /out:$@ $(OBJECTS) Advapi32.lib
+
+main-$(BUILD_TAG).obj: main.c correctness.h experiment.h mutation.h kem_config.h
+    $(CC) $(CFLAGS) /c main.c /Fo$@
+
+correctness-$(BUILD_TAG).obj: correctness.c correctness.h kem_config.h mutation.h
+    $(CC) $(CFLAGS) /c correctness.c /Fo$@
+
+experiment-$(BUILD_TAG).obj: experiment.c experiment.h export.h kem_config.h mutation.h
+    $(CC) $(CFLAGS) /c experiment.c /Fo$@
+
+mutation-$(BUILD_TAG).obj: mutation.c mutation.h kem_config.h
+    $(CC) $(CFLAGS) /c mutation.c /Fo$@
+
+export-$(BUILD_TAG).obj: export.c export.h kem_config.h
+    $(CC) $(CFLAGS) /c export.c /Fo$@
+
+kyber-kem-$(BUILD_TAG).obj: $(KYBER_DIR)\kem.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\kem.c" /Fo$@
+
+kyber-indcpa-$(BUILD_TAG).obj: $(KYBER_DIR)\indcpa.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\indcpa.c" /Fo$@
+
+kyber-polyvec-$(BUILD_TAG).obj: $(KYBER_DIR)\polyvec.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\polyvec.c" /Fo$@
+
+kyber-poly-$(BUILD_TAG).obj: $(KYBER_DIR)\poly.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\poly.c" /Fo$@
+
+kyber-ntt-$(BUILD_TAG).obj: $(KYBER_DIR)\ntt.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\ntt.c" /Fo$@
+
+kyber-cbd-$(BUILD_TAG).obj: $(KYBER_DIR)\cbd.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\cbd.c" /Fo$@
+
+kyber-reduce-$(BUILD_TAG).obj: $(KYBER_DIR)\reduce.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\reduce.c" /Fo$@
+
+kyber-verify-$(BUILD_TAG).obj: $(KYBER_DIR)\verify.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\verify.c" /Fo$@
+
+kyber-fips202-$(BUILD_TAG).obj: $(KYBER_DIR)\fips202.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\fips202.c" /Fo$@
+
+kyber-symmetric-$(BUILD_TAG).obj: $(KYBER_DIR)\symmetric-shake.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\symmetric-shake.c" /Fo$@
+
+kyber-randombytes-$(BUILD_TAG).obj: $(KYBER_DIR)\randombytes.c
+    $(CC) $(CFLAGS) /c "$(KYBER_DIR)\randombytes.c" /Fo$@
+
+clean:
+    -del $(OBJECTS) $(TARGET)
