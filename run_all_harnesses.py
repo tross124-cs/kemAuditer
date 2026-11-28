@@ -23,17 +23,23 @@ HARNESS_LEVELS = {
     "liboqs": LEVELS,
     "mlkem-native": LEVELS,
     "aws-lc": LEVELS,
+    "bouncycastle": LEVELS,
     "kyber-k2so": LEVELS,
     "stdlib": ("768", "1024"),
     "circl": LEVELS,
 }
+HARNESS_DIRS = {
+    harness: HARNESS_ROOT / harness
+    for harness in HARNESS_LEVELS
+}
+HARNESS_DIRS["bouncycastle"] = ROOT_DIR / "bouncycastle"
 
 
 def build_matrix(batches: int, batch_size: int) -> list[tuple[str, list[str], Path]]:
     """Build one CLI invocation per supported harness, level, and mutation."""
     matrix = []
     for harness, supported_levels in HARNESS_LEVELS.items():
-        harness_dir = HARNESS_ROOT / harness
+        harness_dir = HARNESS_DIRS[harness]
         entry_point = harness_dir / "main.py"
         for level in LEVELS:
             if level not in supported_levels:

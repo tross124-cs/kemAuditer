@@ -35,6 +35,8 @@ harnesses/*/__pycache__/
 harnesses/__pycache__/
 
 harnesses/*/results/
+bouncycastle/target/
+bouncycastle/results/
 
 # Rust build artifacts
 harnesses/libcrux/target/

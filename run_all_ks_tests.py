@@ -1,4 +1,4 @@
-"""Run the KS test for every JSON result file under harnesses/*/results/."""
+"""Run the KS test for every JSON result file produced by a harness."""
 
 import sys
 from pathlib import Path
@@ -10,7 +10,12 @@ ROOT_DIR = Path(__file__).resolve().parent
 
 
 def main() -> int:
-    result_files = sorted((ROOT_DIR / "harnesses").glob("*/results/*.json"))
+    result_files = sorted(
+        [
+            *(ROOT_DIR / "harnesses").glob("*/results/*.json"),
+            *(ROOT_DIR / "bouncycastle").glob("results/*.json"),
+        ]
+    )
     if not result_files:
         print("No harness result JSON files found.", file=sys.stderr)
         return 1
