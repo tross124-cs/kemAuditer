@@ -57,7 +57,13 @@ int verify_correctness(
         goto cleanup;
     }
 
+    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
     for (size_t batch = 0; batch < batches; ++batch) {
+        if (debug_setting != NULL && debug_setting[0] == '1') {
+            printf("Correctness batch %zu/%zu\n", batch + 1, batches);
+            fflush(stdout);
+        }
+
         if (KEM_KEYPAIR(public_key, secret_key) != 0) {
             fprintf(stderr, "PQClean keypair generation failed in batch %zu.\n",
                     batch + 1);

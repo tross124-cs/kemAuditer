@@ -9,15 +9,16 @@ import (
 )
 
 type timingResults struct {
-	Datetime  string    `json:"datetime"`
-	Algorithm string    `json:"algorithm"`
-	Library   string    `json:"library"`
-	Level     int       `json:"level"`
-	Mutation  string    `json:"mutation"`
-	N         int       `json:"N"`
-	B         int       `json:"B"`
-	Valid     []float64 `json:"valid"`
-	Invalid   []float64 `json:"invalid"`
+	Datetime          string    `json:"datetime"`
+	Algorithm         string    `json:"algorithm"`
+	Library           string    `json:"library"`
+	Level             int       `json:"level"`
+	Mutation          string    `json:"mutation"`
+	N                 int       `json:"N"`
+	B                 int       `json:"B"`
+	VerifyCorrectness bool      `json:"verify_correctness"`
+	Valid             []float64 `json:"valid"`
+	Invalid           []float64 `json:"invalid"`
 }
 
 func exportResults(
@@ -58,15 +59,16 @@ func exportResults(
 		return fmt.Errorf("unsupported ML-KEM level %q", level)
 	}
 	results := timingResults{
-		Datetime:  time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
-		Algorithm: "ML-KEM-" + level,
-		Library:   "kyber-k2so",
-		Level:     levelNumber,
-		Mutation:  mutation,
-		N:         batches,
-		B:         batchSize,
-		Valid:     valid,
-		Invalid:   invalid,
+		Datetime:          time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
+		Algorithm:         "ML-KEM-" + level,
+		Library:           "kyber-k2so",
+		Level:             levelNumber,
+		Mutation:          mutation,
+		N:                 batches,
+		B:                 batchSize,
+		VerifyCorrectness: os.Getenv("KEMAUDITER_VERIFY_CORRECTNESS") != "0",
+		Valid:             valid,
+		Invalid:           invalid,
 	}
 
 	encoder := json.NewEncoder(file)

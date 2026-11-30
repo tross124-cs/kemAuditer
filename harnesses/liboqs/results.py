@@ -14,6 +14,7 @@ def write_timing_results(
     batches: int,
     batch_size: int,
     mutation: str,
+    verify_correctness: bool,
     timings: dict[str, list[float]],
 ) -> None:
     results = {
@@ -26,6 +27,7 @@ def write_timing_results(
         "mutation": mutation,
         "N": batches,
         "B": batch_size,
+        "verify_correctness": verify_correctness,
         **timings,
     }
 

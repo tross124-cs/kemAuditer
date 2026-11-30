@@ -42,10 +42,17 @@ fn run_for<K: Kem>(
     // N is the batch count and B is the ciphertext count per batch.
     let mut valid_results: Vec<f64> = Vec::with_capacity(batches);
     let mut invalid_results: Vec<f64> = Vec::with_capacity(batches);
+    let debug = std::env::var("KEMAUDITER_DEBUG")
+        .map(|value| value == "1")
+        .unwrap_or(false);
 
     warmup::<K>(mutation)?;
 
-    for _ in 0..batches {
+    for batch in 0..batches {
+        if debug {
+            println!("Timing batch {}/{}", batch + 1, batches);
+        }
+
         let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
         let mut valid = Vec::with_capacity(batch_size);
         let mut invalid = Vec::with_capacity(batch_size);

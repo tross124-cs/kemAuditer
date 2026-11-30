@@ -54,9 +54,10 @@ def main() -> int:
         "--mutation",
         settings.mutation,
     ]
-    correctness_result = run_script("correctness.py", shared_arguments)
-    if correctness_result:
-        return correctness_result
+    if settings.verify_correctness:
+        correctness_result = run_script("correctness.py", shared_arguments)
+        if correctness_result:
+            return correctness_result
 
     experiment_arguments = list(shared_arguments)
     if args.output is not None:

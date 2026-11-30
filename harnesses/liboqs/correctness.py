@@ -29,12 +29,16 @@ def verify(
     batches: int,
     batch_size: int,
     mutation: str,
+    debug: bool,
 ) -> tuple[int, int]:
     valid_secret_mismatches = 0
     invalid_secret_matches = 0
 
     with oqs.KeyEncapsulation(algorithm) as kem:
-        for _ in range(batches):
+        for batch in range(batches):
+            if debug:
+                print(f"Correctness batch {batch + 1}/{batches}", flush=True)
+
             public_key = kem.generate_keypair()
             encapsulated = [
                 kem.encap_secret(public_key) for _ in range(batch_size)
@@ -71,6 +75,7 @@ def main() -> int:
         settings.batches,
         settings.batch_size,
         settings.mutation,
+        settings.debug,
     )
     print(f"Valid-secret mismatches: {valid_failures}")
     print(f"Invalid ciphertexts returning the original secret: {invalid_matches}")

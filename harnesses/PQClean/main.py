@@ -15,7 +15,7 @@ from pathlib import Path
 HARNESS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HARNESS_DIR.parent))
 
-from configuration import load_configuration
+from configuration import configure_runtime_environment, load_configuration
 
 
 LEVELS = ("512", "768", "1024")
@@ -48,6 +48,7 @@ def main() -> int:
 
     try:
         defaults = load_configuration()
+        configure_runtime_environment(defaults)
     except ValueError as error:
         parser.error(str(error))
 
@@ -78,20 +79,21 @@ def main() -> int:
         HARNESS_DIR
         / f"kem-auditer-{level}-n{batches}-b{batch_size}-{mutation}.exe"
     )
-    correctness_result = run_command(
-        [
-            executable,
-            "--correctness",
-            "--mutation",
-            mutation,
-            "--batches",
-            str(batches),
-            "--batch-size",
-            str(batch_size),
-        ]
-    )
-    if correctness_result:
-        return correctness_result
+    if defaults.verify_correctness:
+        correctness_result = run_command(
+            [
+                executable,
+                "--correctness",
+                "--mutation",
+                mutation,
+                "--batches",
+                str(batches),
+                "--batch-size",
+                str(batch_size),
+            ]
+        )
+        if correctness_result:
+            return correctness_result
 
     return run_command(
         [

@@ -14,7 +14,7 @@ LEVELS = ("512", "768", "1024")
 MUTATIONS = ("first-bit", "last-bit", "random-bits")
 sys.path.insert(0, str(HARNESS_DIR.parent))
 
-from configuration import load_configuration
+from configuration import configure_runtime_environment, load_configuration
 
 
 def run_command(command: list[str]) -> int:
@@ -39,6 +39,7 @@ def main() -> int:
 
     try:
         defaults = load_configuration()
+        configure_runtime_environment(defaults)
     except ValueError as error:
         parser.error(str(error))
 
@@ -93,9 +94,10 @@ def main() -> int:
         "--batch-size",
         str(batch_size),
     ]
-    correctness_result = run_command([str(executable), *arguments, "--correctness"])
-    if correctness_result:
-        return correctness_result
+    if defaults.verify_correctness:
+        correctness_result = run_command([str(executable), *arguments, "--correctness"])
+        if correctness_result:
+            return correctness_result
     return run_command([str(executable), *arguments])
 
 

@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -17,6 +18,11 @@
 #define RESULTS_FILE_FORMAT \
     "results/timing_results_%s_ml-kem-%d_%s_n%zu_b%zu.json"
 #endif
+
+static const char *verify_correctness_json_value(void) {
+    const char *setting = getenv("KEMAUDITER_VERIFY_CORRECTNESS");
+    return setting == NULL || setting[0] != '0' ? "true" : "false";
+}
 
 static int format_datetime(char *buffer, size_t buffer_size) {
     int length;
@@ -140,9 +146,10 @@ int export_results(
                 "  \"mutation\": \"%s\",\n"
                 "  \"N\": %zu,\n"
                 "  \"B\": %zu,\n"
+                "  \"verify_correctness\": %s,\n"
                 "  \"valid\": ",
                 datetime, KEM_ALGORITHM_NAME, KEM_LIBRARY_NAME, MLKEM_LEVEL,
-                mutation, n, b) >= 0 &&
+                mutation, n, b, verify_correctness_json_value()) >= 0 &&
         write_array(file, valid, n) &&
         fputs(",\n  \"invalid\": ", file) != EOF &&
         write_array(file, invalid, n) &&

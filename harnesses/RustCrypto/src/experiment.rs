@@ -46,10 +46,17 @@ fn run_for<K: HarnessKem>(
 ) -> Result<(), String> {
     let mut valid_results = Vec::with_capacity(batches);
     let mut invalid_results = Vec::with_capacity(batches);
+    let debug = std::env::var("KEMAUDITER_DEBUG")
+        .map(|value| value == "1")
+        .unwrap_or(false);
 
     warmup::<K>(mutation)?;
 
-    for _ in 0..batches {
+    for batch in 0..batches {
+        if debug {
+            println!("Timing batch {}/{}", batch + 1, batches);
+        }
+
         let (private_key, public_key) = K::new_keypair();
         let mut valid = Vec::with_capacity(batch_size);
         let mut invalid = Vec::with_capacity(batch_size);

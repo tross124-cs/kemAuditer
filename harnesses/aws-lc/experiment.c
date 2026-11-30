@@ -194,12 +194,19 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
         goto cleanup;
     }
 
+    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
     for (size_t batch = 0; batch < batches; ++batch) {
-        EVP_PKEY *key = kem_generate_keypair();
+        EVP_PKEY *key;
         EVP_PKEY_CTX *context = NULL;
         uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
         uint8_t order;
 
+        if (debug_setting != NULL && debug_setting[0] == '1') {
+            printf("Timing batch %zu/%zu\n", batch + 1, batches);
+            fflush(stdout);
+        }
+
+        key = kem_generate_keypair();
         if (key == NULL) {
             fprintf(stderr,
                     "AWS-LC keypair generation failed in batch %zu.\n",

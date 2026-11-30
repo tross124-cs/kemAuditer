@@ -55,6 +55,9 @@ pub fn export_results(
         "mutation": mutation,
         "N": n,
         "B": b,
+        "verify_correctness": std::env::var("KEMAUDITER_VERIFY_CORRECTNESS")
+            .map(|value| value != "0")
+            .unwrap_or(true),
         "valid": valid,
         "invalid": invalid
     });

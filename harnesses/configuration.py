@@ -3,7 +3,8 @@ Load shared harness configuration.
 
 Precedence is: explicit CLI flags, KEMAUDITER_* environment variables,
 then repository-root config.json. level is 512/768/1024, mutation is
-first-bit/last-bit/random-bits, batches is N, and batch_size is B.
+first-bit/last-bit/random-bits, batches is N, batch_size is B, debug enables
+per-batch progress output, and verify_correctness controls pre-run verification.
 """
 
 import json
@@ -26,6 +27,8 @@ class HarnessConfiguration:
     mutation: str
     batches: int
     batch_size: int
+    debug: bool
+    verify_correctness: bool
 
 
 def _read_config() -> dict[str, Any]:
@@ -59,12 +62,37 @@ def _positive_integer(value: Any, name: str) -> int:
     return parsed
 
 
+def _boolean(value: Any, name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in ("true", "1"):
+            return True
+        if normalized in ("false", "0"):
+            return False
+    raise ValueError(f"Configuration value {name} must be a boolean")
+
+
+def configure_runtime_environment(configuration: HarnessConfiguration) -> None:
+    """Propagate resolved runtime settings to child harness processes."""
+    os.environ["KEMAUDITER_DEBUG"] = "1" if configuration.debug else "0"
+    os.environ["KEMAUDITER_VERIFY_CORRECTNESS"] = (
+        "1" if configuration.verify_correctness else "0"
+    )
+
+
 def load_configuration() -> HarnessConfiguration:
     values = _read_config()
     level = os.environ.get("KEMAUDITER_LEVEL", str(values.get("level", "")))
     mutation = os.environ.get("KEMAUDITER_MUTATION", str(values.get("mutation", "")))
     batches_value = os.environ.get("KEMAUDITER_BATCHES", values.get("batches"))
     batch_size_value = os.environ.get("KEMAUDITER_BATCH_SIZE", values.get("batch_size"))
+    debug_value = os.environ.get("KEMAUDITER_DEBUG", values.get("debug", False))
+    verify_correctness_value = os.environ.get(
+        "KEMAUDITER_VERIFY_CORRECTNESS",
+        values.get("verify_correctness", True),
+    )
 
     if level not in PARAMETER_LEVELS:
         raise ValueError(
@@ -80,6 +108,11 @@ def load_configuration() -> HarnessConfiguration:
         mutation=mutation,
         batches=_positive_integer(batches_value, "batches"),
         batch_size=_positive_integer(batch_size_value, "batch_size"),
+        debug=_boolean(debug_value, "debug"),
+        verify_correctness=_boolean(
+            verify_correctness_value,
+            "verify_correctness",
+        ),
     )
 
 
@@ -110,4 +143,6 @@ def resolve_configuration(
             batch_size if batch_size is not None else defaults.batch_size,
             "batch_size",
         ),
+        debug=defaults.debug,
+        verify_correctness=defaults.verify_correctness,
     )

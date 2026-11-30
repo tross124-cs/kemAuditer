@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -56,7 +57,12 @@ func runExperiment(level, mutation string, batches, batchSize int) error {
 
 	validResults := make([]float64, batches)
 	invalidResults := make([]float64, batches)
+	debug := os.Getenv("KEMAUDITER_DEBUG") == "1"
 	for batch := 0; batch < batches; batch++ {
+		if debug {
+			fmt.Printf("Timing batch %d/%d\n", batch+1, batches)
+		}
+
 		keypair, err := generateKeypair(level)
 		if err != nil {
 			return fmt.Errorf("experiment batch %d: %w", batch+1, err)

@@ -35,8 +35,15 @@ fn run_for<K: Kem>(
 ) -> Result<bool, String> {
     let mut accepted_secret_mismatches = 0;
     let mut rejected_secret_matches = 0;
+    let debug = std::env::var("KEMAUDITER_DEBUG")
+        .map(|value| value == "1")
+        .unwrap_or(false);
 
-    for _ in 0..batches {
+    for batch in 0..batches {
+        if debug {
+            println!("Correctness batch {}/{}", batch + 1, batches);
+        }
+
         let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
         let mut samples = Vec::with_capacity(batch_size);
 

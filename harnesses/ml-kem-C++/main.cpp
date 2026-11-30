@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -252,8 +253,13 @@ template<typename Scheme>
 void run_correctness(const Options& options) {
   std::size_t accepted_mismatches = 0;
   std::size_t rejected_matches = 0;
+  const char* debug_setting = std::getenv("KEMAUDITER_DEBUG");
 
   for (std::size_t batch = 0; batch < options.batches; ++batch) {
+    if (debug_setting != nullptr && debug_setting[0] == '1') {
+      std::cout << "Correctness batch " << batch + 1 << "/" << options.batches << std::endl;
+    }
+
     auto keypair = generate_keypair<Scheme>();
     std::vector<typename Scheme::SharedSecret> expected(options.batch_size);
     std::vector<typename Scheme::Ciphertext> valid(options.batch_size);
@@ -323,6 +329,9 @@ void write_results(
   const std::vector<double>& valid,
   const std::vector<double>& invalid)
 {
+  const char* verification_setting = std::getenv("KEMAUDITER_VERIFY_CORRECTNESS");
+  const bool verify_correctness =
+    verification_setting == nullptr || verification_setting[0] != '0';
   std::filesystem::create_directories("results");
   const auto filename =
     "timing_results_" + std::string(LIBRARY_FILENAME) + "_ml-kem-" + options.level + "_" +
@@ -342,6 +351,7 @@ void write_results(
          << "  \"mutation\": \"" << options.mutation << "\",\n"
          << "  \"N\": " << options.batches << ",\n"
          << "  \"B\": " << options.batch_size << ",\n"
+         << "  \"verify_correctness\": " << (verify_correctness ? "true" : "false") << ",\n"
          << "  \"valid\": [";
   for (std::size_t i = 0; i < valid.size(); ++i) {
     output << (i == 0 ? "\n    " : ",\n    ") << std::fixed << std::setprecision(9) << valid[i];
@@ -363,8 +373,13 @@ void run_experiment(const Options& options) {
   warmup<Scheme>(options.mutation);
   std::vector<double> valid_results(options.batches);
   std::vector<double> invalid_results(options.batches);
+  const char* debug_setting = std::getenv("KEMAUDITER_DEBUG");
 
   for (std::size_t batch = 0; batch < options.batches; ++batch) {
+    if (debug_setting != nullptr && debug_setting[0] == '1') {
+      std::cout << "Timing batch " << batch + 1 << "/" << options.batches << std::endl;
+    }
+
     auto keypair = generate_keypair<Scheme>();
     std::vector<typename Scheme::Ciphertext> valid(options.batch_size);
     std::vector<typename Scheme::Ciphertext> invalid(options.batch_size);

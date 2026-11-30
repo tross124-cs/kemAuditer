@@ -67,7 +67,9 @@ public final class BouncyCastleHarness {
         }
 
         MLKEMParameters parameters = parametersFor(level);
-        runCorrectness(parameters, mutation, batches, batchSize);
+        if (!"0".equals(System.getenv("KEMAUDITER_VERIFY_CORRECTNESS"))) {
+            runCorrectness(parameters, mutation, batches, batchSize);
+        }
         runExperiment(parameters, level, mutation, batches, batchSize);
     }
 
@@ -149,7 +151,12 @@ public final class BouncyCastleHarness {
             MLKEMParameters parameters, String mutation, int batches, int batchSize) {
         int acceptedMismatches = 0;
         int rejectedMatches = 0;
+        boolean debug = "1".equals(System.getenv("KEMAUDITER_DEBUG"));
         for (int batch = 0; batch < batches; batch++) {
+            if (debug) {
+                System.out.printf("Correctness batch %d/%d%n", batch + 1, batches);
+            }
+
             Keypair keypair = generateKeypair(parameters);
             List<byte[]> secrets = new ArrayList<>(batchSize);
             List<byte[]> validCiphertexts = new ArrayList<>(batchSize);
@@ -203,7 +210,12 @@ public final class BouncyCastleHarness {
         warmup(parameters, mutation);
         double[] validResults = new double[batches];
         double[] invalidResults = new double[batches];
+        boolean debug = "1".equals(System.getenv("KEMAUDITER_DEBUG"));
         for (int batch = 0; batch < batches; batch++) {
+            if (debug) {
+                System.out.printf("Timing batch %d/%d%n", batch + 1, batches);
+            }
+
             Keypair keypair = generateKeypair(parameters);
             List<byte[]> validCiphertexts = new ArrayList<>(batchSize);
             List<byte[]> invalidCiphertexts = new ArrayList<>(batchSize);
@@ -247,13 +259,15 @@ public final class BouncyCastleHarness {
                 "{%n  \"datetime\": \"%s\",%n  \"algorithm\": \"ML-KEM-%s\",%n"
                         + "  \"library\": \"bouncycastle\",%n  \"level\": %s,%n"
                         + "  \"mutation\": \"%s\",%n  \"N\": %d,%n"
-                        + "  \"B\": %d,%n  \"valid\": %s,%n  \"invalid\": %s%n}%n",
+                        + "  \"B\": %d,%n  \"verify_correctness\": %b,%n"
+                        + "  \"valid\": %s,%n  \"invalid\": %s%n}%n",
                 datetime,
                 level,
                 level,
                 mutation,
                 batches,
                 batchSize,
+                !"0".equals(System.getenv("KEMAUDITER_VERIFY_CORRECTNESS")),
                 jsonArray(valid),
                 jsonArray(invalid));
         Files.writeString(output, json);

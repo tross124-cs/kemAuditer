@@ -58,9 +58,17 @@ int verify_correctness(
         goto cleanup;
     }
 
+    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
     for (size_t batch = 0; batch < batches; ++batch) {
-        EVP_PKEY *key = kem_generate_keypair();
+        EVP_PKEY *key;
         EVP_PKEY_CTX *context = NULL;
+
+        if (debug_setting != NULL && debug_setting[0] == '1') {
+            printf("Correctness batch %zu/%zu\n", batch + 1, batches);
+            fflush(stdout);
+        }
+
+        key = kem_generate_keypair();
         if (key == NULL) {
             fprintf(stderr,
                     "AWS-LC keypair generation failed in batch %zu.\n",

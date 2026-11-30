@@ -3,13 +3,19 @@ package main
 import (
 	"crypto/subtle"
 	"fmt"
+	"os"
 )
 
 func runCorrectness(operations kemOperations, mutation string, batches, batchSize int) error {
 	var acceptedMismatches int
 	var rejectedMatches int
 
+	debug := os.Getenv("KEMAUDITER_DEBUG") == "1"
 	for batch := 0; batch < batches; batch++ {
+		if debug {
+			fmt.Printf("Correctness batch %d/%d\n", batch+1, batches)
+		}
+
 		privateKey, publicKey, err := operations.keypair()
 		if err != nil {
 			return fmt.Errorf("generate keypair for correctness batch %d: %w", batch+1, err)

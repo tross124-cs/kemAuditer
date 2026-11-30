@@ -309,7 +309,13 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
         goto cleanup;
     }
 
+    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
     for (size_t batch = 0; batch < batches; ++batch) {
+        if (debug_setting != NULL && debug_setting[0] == '1') {
+            printf("Timing batch %zu/%zu\n", batch + 1, batches);
+            fflush(stdout);
+        }
+
         if (!measure_batch(
                 &rng,
                 mutation,

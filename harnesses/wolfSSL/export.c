@@ -4,6 +4,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -16,6 +17,11 @@
 #define RESULTS_FILE_FORMAT \
     "results/timing_results_%s_ml-kem-%d_%s_n%zu_b%zu.json"
 #endif
+
+static const char *verify_correctness_json_value(void) {
+    const char *setting = getenv("KEMAUDITER_VERIFY_CORRECTNESS");
+    return setting == NULL || setting[0] != '0' ? "true" : "false";
+}
 
 #define RESULTS_DIRECTORY "results"
 
@@ -147,6 +153,7 @@ int export_results(
                 "  \"mutation\": \"%s\",\n"
                 "  \"N\": %zu,\n"
                 "  \"B\": %zu,\n"
+                "  \"verify_correctness\": %s,\n"
                 "  \"valid\": ",
                 datetime,
                 KEM_ALGORITHM_NAME,
@@ -154,7 +161,8 @@ int export_results(
                 MLK_CONFIG_PARAMETER_SET,
                 mutation,
                 batches,
-                batch_size) >= 0 &&
+                batch_size,
+                verify_correctness_json_value()) >= 0 &&
         write_array(file, valid, batches) &&
         fputs(",\n  \"invalid\": ", file) != EOF &&
         write_array(file, invalid, batches) &&

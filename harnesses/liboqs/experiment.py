@@ -52,6 +52,7 @@ def collect_timings(
     batches: int,
     batch_size: int,
     mutation: str,
+    debug: bool,
 ) -> dict[str, list[float]]:
     timings = {"valid": [], "invalid": []}
 
@@ -65,7 +66,10 @@ def collect_timings(
         gc_was_enabled = gc.isenabled()
         gc.disable()
         try:
-            for _ in range(batches):
+            for batch in range(batches):
+                if debug:
+                    print(f"Timing batch {batch + 1}/{batches}", flush=True)
+
                 public_key = kem.generate_keypair()
                 encapsulated = [
                     kem.encap_secret(public_key) for _ in range(batch_size)
@@ -112,6 +116,7 @@ def main() -> int:
         settings.batches,
         settings.batch_size,
         settings.mutation,
+        settings.debug,
     )
     output_filename = args.output or Path(
         f"timing_results_{LIBRARY_NAME}_{algorithm.lower()}_{settings.mutation}_"
@@ -126,6 +131,7 @@ def main() -> int:
         settings.batches,
         settings.batch_size,
         settings.mutation,
+        settings.verify_correctness,
         timings,
     )
     print(f"Raw timing samples saved to {output_path}")

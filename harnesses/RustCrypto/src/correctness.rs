@@ -14,8 +14,15 @@ fn run_for<K: HarnessKem>(
 ) -> Result<bool, String> {
     let mut accepted_secret_mismatches = 0usize;
     let mut rejected_secret_matches = 0usize;
+    let debug = std::env::var("KEMAUDITER_DEBUG")
+        .map(|value| value == "1")
+        .unwrap_or(false);
 
-    for _ in 0..batches {
+    for batch in 0..batches {
+        if debug {
+            println!("Correctness batch {}/{}", batch + 1, batches);
+        }
+
         let (private_key, public_key) = K::new_keypair();
         let mut samples = Vec::with_capacity(batch_size);
 
