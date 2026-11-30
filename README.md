@@ -5,9 +5,9 @@
 [`config.json`](./config.json) stores the default parameter-set level, mutation,
 number of batches (`batches` / N), and ciphertexts per batch (`batch_size` / B)
 for the PQClean, Libcrux, liboqs, mlkem-native, AWS-LC, Bouncy Castle,
-itzmeanjan/ml-kem C++, pq-crystals Kyber, Kyber-K2SO, Go stdlib, and CIRCL
-harnesses. Runtime CLI flags override environment variables, which override
-the JSON defaults.
+itzmeanjan/ml-kem C++, pq-crystals Kyber, Kyber-K2SO, RustCrypto, Go stdlib,
+CIRCL, and wolfSSL harnesses. Runtime CLI flags override environment
+variables, which override the JSON defaults.
 
 The compiled harnesses also support build-time defaults through
 `KEMAUDITER_LEVEL`, `KEMAUDITER_MUTATION`, `KEMAUDITER_BATCHES`, and
@@ -20,7 +20,7 @@ the 512 parameter set.
 
 Each harness writes standardized raw timing JSON files to its own `results/`
 directory, with filenames that distinguish the library, level, mutation, N,
-and B.
+and B. Every result includes a UTC ISO 8601 `datetime` timestamp.
 
 ## Run the full harness matrix
 

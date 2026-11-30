@@ -1,6 +1,7 @@
 """Write unprocessed liboqs timing samples to JSON."""
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -16,6 +17,9 @@ def write_timing_results(
     timings: dict[str, list[float]],
 ) -> None:
     results = {
+        "datetime": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
+            "+00:00", "Z"
+        ),
         "algorithm": algorithm,
         "library": library,
         "level": level,

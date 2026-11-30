@@ -24,5 +24,5 @@ average decapsulation time per ciphertext in each batch.
 
 Raw per-batch timing JSON is written under `results/`, with the standardized
 `algorithm`, `library`, `level`, `mutation`, `N`, `B`, `valid`, and `invalid`
-fields. The filename includes the library, level, mutation, batch count, and
-batch size.
+fields, plus a UTC ISO 8601 `datetime` timestamp. The filename includes the
+library, level, mutation, batch count, and batch size.

@@ -2,6 +2,40 @@
 
 use std::fs::{self, File};
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+// Convert Unix time to UTC without adding a date-time dependency.
+fn utc_datetime() -> String {
+    let elapsed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("System clock is before the Unix epoch");
+    let unix_seconds =
+        i64::try_from(elapsed.as_secs()).expect("System clock is outside the supported date range");
+    let days = unix_seconds.div_euclid(86_400);
+    let seconds_of_day = unix_seconds.rem_euclid(86_400);
+    let days_from_civil = days + 719_468;
+    let era = days_from_civil / 146_097;
+    let day_of_era = days_from_civil - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    };
+    let year = year_of_era + era * 400 + if month <= 2 { 1 } else { 0 };
+    let hour = seconds_of_day / 3_600;
+    let minute = seconds_of_day % 3_600 / 60;
+    let second = seconds_of_day % 60;
+
+    format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{:03}Z",
+        elapsed.subsec_millis()
+    )
+}
 
 pub fn export_results(
     valid: &[f64],
@@ -12,7 +46,9 @@ pub fn export_results(
     n: usize,
     b: usize,
 ) {
+    let datetime = utc_datetime();
     let results = serde_json::json!({
+        "datetime": datetime,
         "algorithm": algorithm,
         "library": "libcrux",
         "level": level,

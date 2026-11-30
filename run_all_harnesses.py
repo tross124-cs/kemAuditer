@@ -27,8 +27,10 @@ HARNESS_LEVELS = {
     "ml-kem-C++": LEVELS,
     "pq-crystals": LEVELS,
     "kyber-k2so": LEVELS,
+    "RustCrypto": LEVELS,
     "stdlib": ("768", "1024"),
     "circl": LEVELS,
+    "wolfSSL": LEVELS,
 }
 HARNESS_DIRS = {
     harness: HARNESS_ROOT / harness

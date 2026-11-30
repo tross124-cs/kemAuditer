@@ -18,6 +18,6 @@ is used for correctness and timing. The timing run warms up valid and mutated
 decapsulation and randomizes which ciphertext set is timed first in each batch.
 
 Results are raw per-batch decapsulation timings written to `results/` using
-the standardized `algorithm`, `library`, `level`, `mutation`, `N`, `B`,
-`valid`, and `invalid` fields. The filename includes the library, level,
+the standardized `datetime`, `algorithm`, `library`, `level`, `mutation`, `N`,
+`B`, `valid`, and `invalid` fields. `datetime` is a UTC ISO 8601 timestamp. The filename includes the library, level,
 mutation, N, and B to keep different configurations separate.

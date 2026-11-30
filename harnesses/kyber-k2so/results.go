@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 type timingResults struct {
+	Datetime  string    `json:"datetime"`
 	Algorithm string    `json:"algorithm"`
 	Library   string    `json:"library"`
 	Level     int       `json:"level"`
@@ -56,6 +58,7 @@ func exportResults(
 		return fmt.Errorf("unsupported ML-KEM level %q", level)
 	}
 	results := timingResults{
+		Datetime:  time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		Algorithm: "ML-KEM-" + level,
 		Library:   "kyber-k2so",
 		Level:     levelNumber,

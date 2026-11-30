@@ -18,6 +18,7 @@ correctness and timing.
 
 Timing warms up valid and mutated decapsulation, randomizes which ciphertext
 set is measured first in each batch, and records raw per-batch timings under
-`results/`. JSON uses the standardized `algorithm`, `library`, `level`,
-`mutation`, `N`, `B`, `valid`, and `invalid` fields. Filenames include the
-library, level, mutation, N, and B.
+`results/`. JSON uses the standardized `datetime`, `algorithm`, `library`,
+`level`, `mutation`, `N`, `B`, `valid`, and `invalid` fields. `datetime` is a
+UTC ISO 8601 timestamp. Filenames include the library, level, mutation, N, and
+B.

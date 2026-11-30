@@ -18,9 +18,10 @@ cargo run --locked -- --level 768 --mutation random-bits --batches 100 --batch-s
 cargo run --locked -- --level 768 --mutation random-bits --batches 100 --batch-size 100
 ```
 
-Timing output is written to `results/` as JSON with the shared metadata fields
-and raw `valid`/`invalid` arrays. Each sample is the average decapsulation time
-for one batch in floating-point nanoseconds per ciphertext.
+Timing output is written to `results/` as JSON with the shared metadata fields,
+including a UTC ISO 8601 `datetime` timestamp, and raw `valid`/`invalid`
+arrays. Each sample is the average decapsulation time for one batch in
+floating-point nanoseconds per ciphertext.
 
 Mutation modes count bits MSB-first: `first-bit` flips the high bit of the
 first byte, `last-bit` flips the low bit of the final byte, and `random-bits`

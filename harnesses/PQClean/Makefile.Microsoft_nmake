@@ -58,7 +58,7 @@ $(TARGET): $(OBJECTS) build-library
 main-$(BUILD_TAG).obj: main.c experiment.h correctness.h mutation.h
     $(CC) $(CFLAGS) /c main.c /Fo$@
 
-experiment-$(BUILD_TAG).obj: experiment.c experiment.h export.h kem_config.h mutation.h
+experiment-$(BUILD_TAG).obj: experiment.c experiment.h export.h kem_config.h mutation.h PQClean\common\randombytes.h
     $(CC) $(CFLAGS) /c experiment.c /Fo$@
 
 correctness-$(BUILD_TAG).obj: correctness.c correctness.h kem_config.h mutation.h

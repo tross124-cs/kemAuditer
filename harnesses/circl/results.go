@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 )
 
 type timingResults struct {
+	Datetime  string    `json:"datetime"`
 	Algorithm string    `json:"algorithm"`
 	Library   string    `json:"library"`
 	Level     int       `json:"level"`
@@ -46,6 +48,7 @@ func exportResults(level, mutation string, batches, batchSize int, valid, invali
 	}
 
 	results := timingResults{
+		Datetime:  time.Now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		Algorithm: "ML-KEM-" + level,
 		Library:   "circl",
 		Level:     levelNumber,

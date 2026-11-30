@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -16,6 +17,30 @@
 #define RESULTS_FILE_FORMAT \
     "results/timing_results_%s_ml-kem-%d_%s_n%zu_b%zu.json"
 #endif
+
+static int format_datetime(char *buffer, size_t buffer_size) {
+    int length;
+#ifdef _WIN32
+    SYSTEMTIME now;
+    GetSystemTime(&now);
+    length = snprintf(
+        buffer, buffer_size, "%04u-%02u-%02uT%02u:%02u:%02u.%03uZ",
+        (unsigned)now.wYear, (unsigned)now.wMonth, (unsigned)now.wDay,
+        (unsigned)now.wHour, (unsigned)now.wMinute, (unsigned)now.wSecond,
+        (unsigned)now.wMilliseconds);
+#else
+    time_t current_time = time(NULL);
+    struct tm utc;
+    if (current_time == (time_t)-1 || gmtime_r(&current_time, &utc) == NULL) {
+        return 0;
+    }
+    length = snprintf(
+        buffer, buffer_size, "%04d-%02d-%02dT%02d:%02d:%02d.000Z",
+        utc.tm_year + 1900, utc.tm_mon + 1, utc.tm_mday,
+        utc.tm_hour, utc.tm_min, utc.tm_sec);
+#endif
+    return length >= 0 && (size_t)length < buffer_size;
+}
 
 /* Create results/ if needed and verify that it is a directory. */
 static int ensure_results_directory(void) {
@@ -71,9 +96,14 @@ int export_results(
     int success;
     int path_length;
     char results_file[192];
+    char datetime[32];
 
     if (valid == NULL || invalid == NULL || mutation == NULL) {
         fprintf(stderr, "Cannot export missing experiment results.\n");
+        return 0;
+    }
+    if (!format_datetime(datetime, sizeof(datetime))) {
+        fprintf(stderr, "Failed to format the UTC datetime for results.\n");
         return 0;
     }
     if (!ensure_results_directory()) {
@@ -110,6 +140,7 @@ int export_results(
     success =
         fprintf(file,
                 "{\n"
+                "  \"datetime\": \"%s\",\n"
                 "  \"algorithm\": \"%s\",\n"
                 "  \"library\": \"%s\",\n"
                 "  \"level\": %d,\n"
@@ -117,6 +148,7 @@ int export_results(
                 "  \"N\": %zu,\n"
                 "  \"B\": %zu,\n"
                 "  \"valid\": ",
+                datetime,
                 KEM_ALGORITHM_NAME,
                 KEM_LIBRARY_NAME,
                 MLK_CONFIG_PARAMETER_SET,

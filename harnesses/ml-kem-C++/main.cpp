@@ -21,6 +21,7 @@
 #include <iostream>
 #include <limits>
 #include <span>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -153,6 +154,17 @@ struct Encapsulation {
 };
 
 std::uint8_t result_sink = 0;
+
+std::string utc_datetime() {
+  SYSTEMTIME now{};
+  GetSystemTime(&now);
+  std::ostringstream value;
+  value << std::setfill('0') << std::setw(4) << now.wYear << '-'
+        << std::setw(2) << now.wMonth << '-' << std::setw(2) << now.wDay << 'T'
+        << std::setw(2) << now.wHour << ':' << std::setw(2) << now.wMinute << ':'
+        << std::setw(2) << now.wSecond << '.' << std::setw(3) << now.wMilliseconds << 'Z';
+  return value.str();
+}
 
 void random_bytes(std::span<std::uint8_t> bytes) {
   if (bytes.empty()) {
@@ -323,6 +335,7 @@ void write_results(
   }
 
   output << "{\n"
+         << "  \"datetime\": \"" << utc_datetime() << "\",\n"
          << "  \"algorithm\": \"ML-KEM-" << options.level << "\",\n"
          << "  \"library\": \"" << LIBRARY_NAME << "\",\n"
          << "  \"level\": " << Scheme::level << ",\n"

@@ -7,11 +7,11 @@
 #include "export.h"
 #include "kem_config.h"
 #include "mutation.h"
+#include "randombytes.h"
 
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -172,8 +172,6 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
         goto cleanup;
     }
 
-    srand((unsigned int)time(NULL));
-
     if (!warmup(public_key, secret_key, mutation)) {
         fprintf(stderr, "mlkem-native warmup operation failed.\n");
         goto cleanup;
@@ -215,7 +213,13 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
             }
         }
 
-        if (rand() & 1) {
+        uint8_t order;
+        if (randombytes(&order, sizeof(order)) != 0) {
+            fprintf(stderr, "Failed to randomize measurement order.\n");
+            goto cleanup;
+        }
+
+        if (order & 1) {
             if (!measure_sample(
                     secret_key,
                     valid_ciphertexts,

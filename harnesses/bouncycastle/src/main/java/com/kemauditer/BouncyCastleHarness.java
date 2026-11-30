@@ -5,6 +5,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -226,6 +229,9 @@ public final class BouncyCastleHarness {
     private static void exportResults(
             String level, String mutation, int batches, int batchSize, double[] valid, double[] invalid)
             throws IOException {
+        String datetime = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
+                .withZone(ZoneOffset.UTC)
+                .format(Instant.now());
         Path resultsDirectory = Path.of("results");
         Files.createDirectories(resultsDirectory);
         String filename = String.format(
@@ -238,9 +244,11 @@ public final class BouncyCastleHarness {
         Path output = resultsDirectory.resolve(filename);
         String json = String.format(
                 Locale.ROOT,
-                "{%n  \"algorithm\": \"ML-KEM-%s\",%n  \"library\": \"bouncycastle\",%n"
-                        + "  \"level\": %s,%n  \"mutation\": \"%s\",%n  \"N\": %d,%n"
+                "{%n  \"datetime\": \"%s\",%n  \"algorithm\": \"ML-KEM-%s\",%n"
+                        + "  \"library\": \"bouncycastle\",%n  \"level\": %s,%n"
+                        + "  \"mutation\": \"%s\",%n  \"N\": %d,%n"
                         + "  \"B\": %d,%n  \"valid\": %s,%n  \"invalid\": %s%n}%n",
+                datetime,
                 level,
                 level,
                 mutation,

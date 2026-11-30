@@ -22,4 +22,5 @@ GNU-style inline assembly; the executable links to Windows' BCrypt library.
 The upstream library's CMake target still includes `randomshake` as a
 transitive header dependency, but the harness never calls its PRNG. All runtime
 random bytes used by this harness come from `BCryptGenRandom`. The harness
-records standardized raw timing JSON under `results/`.
+records standardized raw timing JSON under `results/`, including a UTC ISO
+8601 `datetime` timestamp.
