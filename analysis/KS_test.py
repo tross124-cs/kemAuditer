@@ -6,10 +6,10 @@ import math
 from pathlib import Path
 from typing import List, Union
 
-from scipy.stats import ks_2samp
+from scipy.stats import ks_2samp, ttest_ind
 
 
-def _read_timings(results: object, sample_name: str) -> List[float]:
+def read_timings(results: object, sample_name: str) -> List[float]:
     """Validate and return one timing sample from a harness results object."""
     if not isinstance(results, dict):
         raise ValueError("The results file must contain a JSON object.")
@@ -39,8 +39,8 @@ def run_ks_test(results_file: Union[str, Path]) -> float:
     with Path(results_file).open("r", encoding="utf-8") as file:
         results = json.load(file)
 
-    valid_timings = _read_timings(results, "valid")
-    invalid_timings = _read_timings(results, "invalid")
+    valid_timings = read_timings(results, "valid")
+    invalid_timings = read_timings(results, "invalid")
     return float(ks_2samp(valid_timings, invalid_timings, alternative="two-sided").pvalue)
 
 

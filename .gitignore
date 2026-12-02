@@ -32,6 +32,7 @@ harnesses/circl/circl/
 harnesses/wolfSSL/wolfssl/
 harnesses/wolfSSL/build/
 
+__pycache__/
 analysis/__pycache__/
 harnesses/*/__pycache__/
 harnesses/__pycache__/
@@ -57,3 +58,9 @@ Thumbs.db
 *.tmp
 *.log
 *.txt
+
+archive_results.py
+*.jpg
+remove_smoke_test.py
+test.py
+archive/

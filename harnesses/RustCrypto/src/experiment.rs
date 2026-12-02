@@ -57,14 +57,18 @@ fn run_for<K: HarnessKem>(
             println!("Timing batch {}/{}", batch + 1, batches);
         }
 
-        let (private_key, public_key) = K::new_keypair();
+        let (valid_private_key, valid_public_key) = K::new_keypair();
+        let (invalid_private_key, invalid_public_key) = K::new_keypair();
         let mut valid = Vec::with_capacity(batch_size);
         let mut invalid = Vec::with_capacity(batch_size);
 
         for _ in 0..batch_size {
-            let (ciphertext, _) = K::encapsulate(&public_key);
-            invalid.push(alter_ciphertext(&ciphertext, mutation)?);
-            valid.push(ciphertext);
+            let (valid_ciphertext, valid_secret) = K::encapsulate(&valid_public_key);
+            let (invalid_ciphertext, invalid_secret) =
+                K::encapsulate(&invalid_public_key);
+            invalid.push(alter_ciphertext(&invalid_ciphertext, mutation)?);
+            valid.push(valid_ciphertext);
+            black_box((valid_secret, invalid_secret));
         }
 
         let mut order = [0u8; 1];
@@ -72,11 +76,11 @@ fn run_for<K: HarnessKem>(
             .map_err(|error| format!("Failed to randomize sample order: {error}"))?;
 
         if order[0] & 1 == 0 {
-            valid_results.push(measure_batch::<K>(&private_key, &valid)?);
-            invalid_results.push(measure_batch::<K>(&private_key, &invalid)?);
+            valid_results.push(measure_batch::<K>(&valid_private_key, &valid)?);
+            invalid_results.push(measure_batch::<K>(&invalid_private_key, &invalid)?);
         } else {
-            invalid_results.push(measure_batch::<K>(&private_key, &invalid)?);
-            valid_results.push(measure_batch::<K>(&private_key, &valid)?);
+            invalid_results.push(measure_batch::<K>(&invalid_private_key, &invalid)?);
+            valid_results.push(measure_batch::<K>(&valid_private_key, &valid)?);
         }
     }
 

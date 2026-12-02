@@ -150,6 +150,118 @@ static int measure_sample(
     return 1;
 }
 
+/* Prepare and time valid and invalid samples using independent keypairs. */
+static int measure_batch(
+    const char *mutation,
+    size_t batch_number,
+    size_t batch_size,
+    uint8_t *valid_ciphertexts,
+    uint8_t *invalid_ciphertexts,
+    uint8_t *decapsulated_secrets,
+    double *valid_result,
+    double *invalid_result) {
+    EVP_PKEY *valid_key = kem_generate_keypair();
+    EVP_PKEY *invalid_key = NULL;
+    EVP_PKEY_CTX *valid_context = NULL;
+    EVP_PKEY_CTX *invalid_context = NULL;
+    uint8_t invalid_candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
+    uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
+    uint8_t order;
+    int success = 0;
+
+    if (valid_key == NULL) {
+        fprintf(stderr, "AWS-LC valid-sample keypair generation failed in batch %zu.\n",
+                batch_number);
+        goto cleanup;
+    }
+    invalid_key = kem_generate_keypair();
+    if (invalid_key == NULL) {
+        fprintf(stderr, "AWS-LC invalid-sample keypair generation failed in batch %zu.\n",
+                batch_number);
+        goto cleanup;
+    }
+    valid_context = kem_create_operation_context(valid_key);
+    invalid_context = kem_create_operation_context(invalid_key);
+    if (valid_context == NULL || invalid_context == NULL) {
+        fprintf(stderr, "AWS-LC operation context creation failed in batch %zu.\n",
+                batch_number);
+        goto cleanup;
+    }
+
+    for (size_t i = 0; i < batch_size; ++i) {
+        uint8_t *valid_ciphertext =
+            valid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+        uint8_t *invalid_ciphertext =
+            invalid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+
+        if (!kem_encapsulate(valid_context, valid_ciphertext, encapsulated_secret)) {
+            fprintf(stderr, "AWS-LC valid-sample encapsulation failed in batch %zu.\n",
+                    batch_number);
+            goto cleanup;
+        }
+        result_sink ^= encapsulated_secret[0];
+        if (!kem_encapsulate(invalid_context, invalid_candidate, encapsulated_secret)) {
+            fprintf(stderr, "AWS-LC invalid-sample encapsulation failed in batch %zu.\n",
+                    batch_number);
+            goto cleanup;
+        }
+        result_sink ^= encapsulated_secret[0];
+        if (!mutate_ciphertext(
+                invalid_ciphertext,
+                invalid_candidate,
+                KEM_CRYPTO_CIPHERTEXTBYTES,
+                mutation)) {
+            fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
+            goto cleanup;
+        }
+    }
+
+    if (randombytes(&order, sizeof(order)) != 0) {
+        fprintf(stderr, "Failed to randomize sample order.\n");
+        goto cleanup;
+    }
+    if ((order & 1) != 0) {
+        success =
+            measure_sample(
+                valid_context,
+                valid_ciphertexts,
+                decapsulated_secrets,
+                batch_size,
+                valid_result) &&
+            measure_sample(
+                invalid_context,
+                invalid_ciphertexts,
+                decapsulated_secrets,
+                batch_size,
+                invalid_result);
+    } else {
+        success =
+            measure_sample(
+                invalid_context,
+                invalid_ciphertexts,
+                decapsulated_secrets,
+                batch_size,
+                invalid_result) &&
+            measure_sample(
+                valid_context,
+                valid_ciphertexts,
+                decapsulated_secrets,
+                batch_size,
+                valid_result);
+    }
+    if (!success) {
+        fprintf(stderr, "Timed AWS-LC decapsulation failed in batch %zu.\n",
+                batch_number);
+    }
+
+cleanup:
+    EVP_PKEY_CTX_free(invalid_context);
+    EVP_PKEY_CTX_free(valid_context);
+    EVP_PKEY_free(invalid_key);
+    EVP_PKEY_free(valid_key);
+    return success;
+}
+
 /*
  * Generate batches, randomize whether valid or invalid ciphertexts are timed
  * first, and export one per-ciphertext timing sample for each class per batch.
@@ -196,106 +308,22 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
 
     const char *debug_setting = getenv("KEMAUDITER_DEBUG");
     for (size_t batch = 0; batch < batches; ++batch) {
-        EVP_PKEY *key;
-        EVP_PKEY_CTX *context = NULL;
-        uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
-        uint8_t order;
-
         if (debug_setting != NULL && debug_setting[0] == '1') {
             printf("Timing batch %zu/%zu\n", batch + 1, batches);
             fflush(stdout);
         }
 
-        key = kem_generate_keypair();
-        if (key == NULL) {
-            fprintf(stderr,
-                    "AWS-LC keypair generation failed in batch %zu.\n",
-                    batch + 1);
+        if (!measure_batch(
+                mutation,
+                batch + 1,
+                batch_size,
+                valid_ciphertexts,
+                invalid_ciphertexts,
+                decapsulated_secrets,
+                &valid_results[batch],
+                &invalid_results[batch])) {
             goto cleanup;
         }
-        context = kem_create_operation_context(key);
-        if (context == NULL) {
-            EVP_PKEY_free(key);
-            goto cleanup;
-        }
-
-        for (size_t i = 0; i < batch_size; ++i) {
-            uint8_t *valid_ciphertext =
-                valid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-            uint8_t *invalid_ciphertext =
-                invalid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-
-            if (!kem_encapsulate(
-                    context, valid_ciphertext, encapsulated_secret)) {
-                fprintf(stderr,
-                        "AWS-LC encapsulation failed in batch %zu.\n",
-                        batch + 1);
-                EVP_PKEY_CTX_free(context);
-                EVP_PKEY_free(key);
-                goto cleanup;
-            }
-            result_sink ^= encapsulated_secret[0];
-            if (!mutate_ciphertext(
-                    invalid_ciphertext,
-                    valid_ciphertext,
-                    KEM_CRYPTO_CIPHERTEXTBYTES,
-                    mutation)) {
-                fprintf(stderr, "Failed to apply mutation method %s.\n",
-                        mutation);
-                EVP_PKEY_CTX_free(context);
-                EVP_PKEY_free(key);
-                goto cleanup;
-            }
-        }
-
-        if (randombytes(&order, sizeof(order)) != 0) {
-            fprintf(stderr, "Failed to randomize sample order.\n");
-            EVP_PKEY_CTX_free(context);
-            EVP_PKEY_free(key);
-            goto cleanup;
-        }
-        if ((order & 1) != 0) {
-            if (!measure_sample(
-                    context,
-                    valid_ciphertexts,
-                    decapsulated_secrets,
-                    batch_size,
-                    &valid_results[batch]) ||
-                    !measure_sample(
-                        context,
-                        invalid_ciphertexts,
-                        decapsulated_secrets,
-                        batch_size,
-                        &invalid_results[batch])) {
-                fprintf(stderr,
-                        "Timed AWS-LC decapsulation failed in batch %zu.\n",
-                        batch + 1);
-                EVP_PKEY_CTX_free(context);
-                EVP_PKEY_free(key);
-                goto cleanup;
-            }
-        } else if (!measure_sample(
-                       context,
-                       invalid_ciphertexts,
-                       decapsulated_secrets,
-                       batch_size,
-                       &invalid_results[batch]) ||
-                !measure_sample(
-                    context,
-                    valid_ciphertexts,
-                    decapsulated_secrets,
-                    batch_size,
-                    &valid_results[batch])) {
-            fprintf(stderr,
-                    "Timed AWS-LC decapsulation failed in batch %zu.\n",
-                    batch + 1);
-            EVP_PKEY_CTX_free(context);
-            EVP_PKEY_free(key);
-            goto cleanup;
-        }
-
-        EVP_PKEY_CTX_free(context);
-        EVP_PKEY_free(key);
     }
 
     if (!export_results(

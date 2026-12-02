@@ -33,6 +33,14 @@ fn warmup<K: Kem>(mutation: MutationMethod) -> Result<(), String> {
     Ok(())
 }
 
+fn measure_batch<K: Kem>(private_key: &K::PrivateKey, ciphertexts: &[K::Ciphertext]) -> f64 {
+    let start = Instant::now();
+    for ciphertext in ciphertexts {
+        black_box(K::decapsulate(private_key, ciphertext));
+    }
+    start.elapsed().as_nanos() as f64 / ciphertexts.len() as f64
+}
+
 fn run_for<K: Kem>(
     parameter_set: ParameterSet,
     mutation: MutationMethod,
@@ -53,18 +61,25 @@ fn run_for<K: Kem>(
             println!("Timing batch {}/{}", batch + 1, batches);
         }
 
-        let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
+        let valid_key_pair =
+            K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
+        let invalid_key_pair =
+            K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
         let mut valid = Vec::with_capacity(batch_size);
         let mut invalid = Vec::with_capacity(batch_size);
 
         for _ in 0..batch_size {
-            let (ciphertext, _) = K::encapsulate(
-                K::public_key(&key_pair),
+            let (valid_ciphertext, valid_secret) = K::encapsulate(
+                K::public_key(&valid_key_pair),
                 random_array::<SHARED_SECRET_SIZE>(),
             );
-
-            valid.push(ciphertext.clone());
-            invalid.push(alter_ciphertext(&ciphertext, mutation)?);
+            let (invalid_ciphertext, invalid_secret) = K::encapsulate(
+                K::public_key(&invalid_key_pair),
+                random_array::<SHARED_SECRET_SIZE>(),
+            );
+            valid.push(valid_ciphertext);
+            invalid.push(alter_ciphertext(&invalid_ciphertext, mutation)?);
+            black_box((valid_secret, invalid_secret));
         }
 
         let mut samples = vec![(true, valid), (false, invalid)];
@@ -73,13 +88,11 @@ fn run_for<K: Kem>(
         }
 
         for (is_valid, sample) in samples {
-            let start = Instant::now();
-
-            for ciphertext in &sample {
-                black_box(K::decapsulate(K::private_key(&key_pair), ciphertext));
-            }
-
-            let average_ns = start.elapsed().as_nanos() as f64 / batch_size as f64;
+            let average_ns = if is_valid {
+                measure_batch::<K>(K::private_key(&valid_key_pair), &sample)
+            } else {
+                measure_batch::<K>(K::private_key(&invalid_key_pair), &sample)
+            };
             if is_valid {
                 valid_results.push(average_ns);
             } else {

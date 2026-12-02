@@ -216,20 +216,24 @@ public final class BouncyCastleHarness {
                 System.out.printf("Timing batch %d/%d%n", batch + 1, batches);
             }
 
-            Keypair keypair = generateKeypair(parameters);
+            Keypair validKeypair = generateKeypair(parameters);
+            Keypair invalidKeypair = generateKeypair(parameters);
             List<byte[]> validCiphertexts = new ArrayList<>(batchSize);
             List<byte[]> invalidCiphertexts = new ArrayList<>(batchSize);
             for (int i = 0; i < batchSize; i++) {
-                Encapsulation encapsulation = encapsulate(keypair.publicKey());
-                validCiphertexts.add(encapsulation.ciphertext());
-                invalidCiphertexts.add(mutateCiphertext(encapsulation.ciphertext(), mutation));
-                resultSink ^= encapsulation.secret()[0];
+                Encapsulation validEncapsulation = encapsulate(validKeypair.publicKey());
+                Encapsulation invalidEncapsulation = encapsulate(invalidKeypair.publicKey());
+                validCiphertexts.add(validEncapsulation.ciphertext());
+                invalidCiphertexts.add(mutateCiphertext(invalidEncapsulation.ciphertext(), mutation));
+                resultSink ^= validEncapsulation.secret()[0] ^ invalidEncapsulation.secret()[0];
             }
             boolean invalidFirst = RANDOM.nextBoolean();
             List<byte[]> first = invalidFirst ? invalidCiphertexts : validCiphertexts;
             List<byte[]> second = invalidFirst ? validCiphertexts : invalidCiphertexts;
-            double firstResult = measureSample(keypair, first);
-            double secondResult = measureSample(keypair, second);
+            Keypair firstKeypair = invalidFirst ? invalidKeypair : validKeypair;
+            Keypair secondKeypair = invalidFirst ? validKeypair : invalidKeypair;
+            double firstResult = measureSample(firstKeypair, first);
+            double secondResult = measureSample(secondKeypair, second);
             validResults[batch] = invalidFirst ? secondResult : firstResult;
             invalidResults[batch] = invalidFirst ? firstResult : secondResult;
         }

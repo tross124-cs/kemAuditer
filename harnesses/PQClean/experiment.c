@@ -126,7 +126,10 @@ static int measure_sample(
 int run(const char *mutation, size_t batches, size_t batch_size) {
     uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
     uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
+    uint8_t invalid_public_key[KEM_CRYPTO_PUBLICKEYBYTES];
+    uint8_t invalid_secret_key[KEM_CRYPTO_SECRETKEYBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
+    uint8_t invalid_candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t *valid_ciphertexts = NULL;
     uint8_t *invalid_ciphertexts = NULL;
     uint8_t *decapsulated_secrets = NULL;
@@ -180,6 +183,10 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
             fprintf(stderr, "PQClean keypair generation failed in batch %zu.\n", batch + 1);
             goto cleanup;
         }
+        if (KEM_KEYPAIR(invalid_public_key, invalid_secret_key) != 0) {
+            fprintf(stderr, "PQClean invalid-sample keypair generation failed in batch %zu.\n", batch + 1);
+            goto cleanup;
+        }
 
         for (size_t i = 0; i < batch_size; ++i) {
             uint8_t *valid_ciphertext =
@@ -193,9 +200,15 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
             }
 
             result_sink ^= encapsulated_secret[0];
+            if (KEM_ENCAPSULATE(
+                    invalid_candidate, encapsulated_secret, invalid_public_key) != 0) {
+                fprintf(stderr, "PQClean invalid-sample encapsulation failed in batch %zu.\n", batch + 1);
+                goto cleanup;
+            }
+            result_sink ^= encapsulated_secret[0];
             if (!mutate_ciphertext(
                     invalid_ciphertext,
-                    valid_ciphertext,
+                    invalid_candidate,
                     KEM_CRYPTO_CIPHERTEXTBYTES,
                     mutation)) {
                 fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
@@ -213,14 +226,14 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
             if (!measure_sample(secret_key, valid_ciphertexts, decapsulated_secrets,
                                 batch_size,
                                 &valid_results[batch]) ||
-                    !measure_sample(secret_key, invalid_ciphertexts, decapsulated_secrets,
+                    !measure_sample(invalid_secret_key, invalid_ciphertexts, decapsulated_secrets,
                                     batch_size,
                                     &invalid_results[batch])) {
                 fprintf(stderr, "Timed PQClean decapsulation failed in batch %zu.\n", batch + 1);
                 goto cleanup;
             }
         } else {
-            if (!measure_sample(secret_key, invalid_ciphertexts, decapsulated_secrets,
+            if (!measure_sample(invalid_secret_key, invalid_ciphertexts, decapsulated_secrets,
                                 batch_size,
                                 &invalid_results[batch]) ||
                     !measure_sample(secret_key, valid_ciphertexts, decapsulated_secrets,

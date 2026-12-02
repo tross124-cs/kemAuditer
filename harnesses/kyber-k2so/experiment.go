@@ -71,25 +71,33 @@ func runExperiment(level, mutation string, batches, batchSize int) error {
 			fmt.Printf("Timing batch %d/%d\n", batch+1, batches)
 		}
 
-		privateKey, publicKey, err := operations.keypair()
+		validPrivateKey, validPublicKey, err := operations.keypair()
 		if err != nil {
-			return fmt.Errorf("generate keypair for experiment batch %d: %w", batch+1, err)
+			return fmt.Errorf("generate valid-sample keypair for batch %d: %w", batch+1, err)
+		}
+		invalidPrivateKey, invalidPublicKey, err := operations.keypair()
+		if err != nil {
+			return fmt.Errorf("generate invalid-sample keypair for batch %d: %w", batch+1, err)
 		}
 
 		validCiphertexts := make([][]byte, batchSize)
 		invalidCiphertexts := make([][]byte, batchSize)
 		for i := 0; i < batchSize; i++ {
-			ciphertext, secret, err := operations.encapsulate(publicKey)
+			validCiphertext, validSecret, err := operations.encapsulate(validPublicKey)
 			if err != nil {
-				return fmt.Errorf("encapsulate experiment batch %d ciphertext %d: %w", batch+1, i+1, err)
+				return fmt.Errorf("encapsulate valid batch %d ciphertext %d: %w", batch+1, i+1, err)
 			}
-			invalidCiphertext, err := mutateCiphertext(ciphertext, mutation)
+			invalidCandidate, invalidSecret, err := operations.encapsulate(invalidPublicKey)
+			if err != nil {
+				return fmt.Errorf("encapsulate invalid batch %d ciphertext %d: %w", batch+1, i+1, err)
+			}
+			invalidCiphertext, err := mutateCiphertext(invalidCandidate, mutation)
 			if err != nil {
 				return fmt.Errorf("mutate experiment batch %d ciphertext %d: %w", batch+1, i+1, err)
 			}
-			validCiphertexts[i] = ciphertext
+			validCiphertexts[i] = validCiphertext
 			invalidCiphertexts[i] = invalidCiphertext
-			resultSink ^= secret[0]
+			resultSink ^= validSecret[0] ^ invalidSecret[0]
 		}
 
 		var order [1]byte
@@ -103,11 +111,16 @@ func runExperiment(level, mutation string, batches, batchSize int) error {
 			firstResult, secondResult = &invalidResults[batch], &validResults[batch]
 		}
 
-		*firstResult, err = measureSample(operations, privateKey, first)
+		firstPrivateKey := validPrivateKey
+		secondPrivateKey := invalidPrivateKey
+		if order[0]&1 == 0 {
+			firstPrivateKey, secondPrivateKey = invalidPrivateKey, validPrivateKey
+		}
+		*firstResult, err = measureSample(operations, firstPrivateKey, first)
 		if err != nil {
 			return fmt.Errorf("time first sample in batch %d: %w", batch+1, err)
 		}
-		*secondResult, err = measureSample(operations, privateKey, second)
+		*secondResult, err = measureSample(operations, secondPrivateKey, second)
 		if err != nil {
 			return fmt.Errorf("time second sample in batch %d: %w", batch+1, err)
 		}

@@ -1,4 +1,4 @@
-"""Run every supported parameter-set/mutation combination for each harness."""
+"""Run the harness matrix starting at a configurable combination."""
 
 import argparse
 import subprocess
@@ -73,14 +73,19 @@ def build_matrix(batches: int, batch_size: int) -> list[tuple[str, list[str], Pa
 
 
 def main() -> int:
-    """Run the full matrix through each harness's normal main.py entry point."""
+    """Run the selected matrix range through each harness's main.py entry point."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batches", type=int, help="override config.json N")
     parser.add_argument("--batch-size", type=int, help="override config.json B")
     parser.add_argument(
+        "--start-number",
+        type=int,
+        help="1-based matrix position to start at (overrides config.json)",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="print the full matrix without running the harnesses",
+        help="print the selected matrix range without running the harnesses",
     )
     args = parser.parse_args()
 
@@ -89,15 +94,26 @@ def main() -> int:
     except ValueError as error:
         parser.error(str(error))
 
-    # Explicit command-line workload values override the shared configuration.
+    # Explicit command-line values override the shared configuration.
     batches = args.batches if args.batches is not None else defaults.batches
     batch_size = args.batch_size if args.batch_size is not None else defaults.batch_size
+    start_number = (
+        args.start_number if args.start_number is not None else defaults.start_number
+    )
     if batches < 1 or batch_size < 1:
         parser.error("--batches and --batch-size must be positive")
+    if start_number < 1:
+        parser.error("--start-number must be positive")
 
     matrix = build_matrix(batches, batch_size)
+    if start_number > len(matrix):
+        parser.error(f"--start-number must be between 1 and {len(matrix)}")
+    selected_matrix = matrix[start_number - 1 :]
     failures = []
-    for index, (label, command, working_directory) in enumerate(matrix, start=1):
+    for index, (label, command, working_directory) in enumerate(
+        selected_matrix,
+        start=start_number,
+    ):
         print(f"[{index}/{len(matrix)}] RUN {label}", flush=True)
         if args.dry_run:
             print("  " + subprocess.list2cmdline(command))
@@ -115,7 +131,10 @@ def main() -> int:
             print(f"  FAILED: exit code {result.returncode}", flush=True)
 
     if args.dry_run:
-        print(f"Dry run complete: {len(matrix)} runnable combinations.")
+        print(
+            f"Dry run complete: {len(selected_matrix)} runnable combinations "
+            f"starting at {start_number}/{len(matrix)}."
+        )
         return 0
 
     if failures:
@@ -124,7 +143,13 @@ def main() -> int:
             print(f"  {label}: {reason}")
         return 1
 
-    print(f"\nAll {len(matrix)} harness combinations completed successfully.")
+    if start_number == 1:
+        print(f"\nAll {len(matrix)} harness combinations completed successfully.")
+    else:
+        print(
+            f"\nAll {len(selected_matrix)} remaining harness combinations "
+            f"(positions {start_number}-{len(matrix)}) completed successfully."
+        )
     return 0
 
 

@@ -56,12 +56,15 @@ def collect_timings(
 ) -> dict[str, list[float]]:
     timings = {"valid": [], "invalid": []}
 
-    with oqs.KeyEncapsulation(algorithm) as kem:
-        public_key = kem.generate_keypair()
-        warmup_ciphertext, _ = kem.encap_secret(public_key)
-        kem.decap_secret(warmup_ciphertext)
+    with (
+        oqs.KeyEncapsulation(algorithm) as valid_kem,
+        oqs.KeyEncapsulation(algorithm) as invalid_kem,
+    ):
+        valid_public_key = valid_kem.generate_keypair()
+        warmup_ciphertext, _ = valid_kem.encap_secret(valid_public_key)
+        valid_kem.decap_secret(warmup_ciphertext)
         invalid_warmup = alter_ciphertext(warmup_ciphertext, mutation)
-        kem.decap_secret(invalid_warmup)
+        valid_kem.decap_secret(invalid_warmup)
 
         gc_was_enabled = gc.isenabled()
         gc.disable()
@@ -70,20 +73,31 @@ def collect_timings(
                 if debug:
                     print(f"Timing batch {batch + 1}/{batches}", flush=True)
 
-                public_key = kem.generate_keypair()
-                encapsulated = [
-                    kem.encap_secret(public_key) for _ in range(batch_size)
+                valid_public_key = valid_kem.generate_keypair()
+                invalid_public_key = invalid_kem.generate_keypair()
+                valid_encapsulated = [
+                    valid_kem.encap_secret(valid_public_key)
+                    for _ in range(batch_size)
                 ]
-                valid = [ciphertext for ciphertext, _ in encapsulated]
+                invalid_encapsulated = [
+                    invalid_kem.encap_secret(invalid_public_key)
+                    for _ in range(batch_size)
+                ]
+                valid = [ciphertext for ciphertext, _ in valid_encapsulated]
                 invalid = [
-                    alter_ciphertext(ciphertext, mutation) for ciphertext in valid
+                    alter_ciphertext(ciphertext, mutation)
+                    for ciphertext, _ in invalid_encapsulated
                 ]
-                groups = {"valid": valid, "invalid": invalid}
+                groups = {
+                    "valid": (valid_kem, valid),
+                    "invalid": (invalid_kem, invalid),
+                }
 
                 order = list(groups)
                 random.shuffle(order)
                 for name in order:
-                    timings[name].append(measure_batch(kem, groups[name]))
+                    kem, ciphertexts = groups[name]
+                    timings[name].append(measure_batch(kem, ciphertexts))
         finally:
             if gc_was_enabled:
                 gc.enable()

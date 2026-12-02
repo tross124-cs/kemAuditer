@@ -4,7 +4,8 @@ Load shared harness configuration.
 Precedence is: explicit CLI flags, KEMAUDITER_* environment variables,
 then repository-root config.json. level is 512/768/1024, mutation is
 first-bit/last-bit/random-bits, batches is N, batch_size is B, debug enables
-per-batch progress output, and verify_correctness controls pre-run verification.
+per-batch progress output, verify_correctness controls pre-run verification,
+and start_number selects the first matrix combination for run_all_harnesses.py.
 """
 
 import json
@@ -29,6 +30,7 @@ class HarnessConfiguration:
     batch_size: int
     debug: bool
     verify_correctness: bool
+    start_number: int
 
 
 def _read_config() -> dict[str, Any]:
@@ -93,6 +95,10 @@ def load_configuration() -> HarnessConfiguration:
         "KEMAUDITER_VERIFY_CORRECTNESS",
         values.get("verify_correctness", True),
     )
+    start_number_value = os.environ.get(
+        "KEMAUDITER_START_NUMBER",
+        values.get("start_number", 1),
+    )
 
     if level not in PARAMETER_LEVELS:
         raise ValueError(
@@ -113,6 +119,7 @@ def load_configuration() -> HarnessConfiguration:
             verify_correctness_value,
             "verify_correctness",
         ),
+        start_number=_positive_integer(start_number_value, "start_number"),
     )
 
 
@@ -145,4 +152,5 @@ def resolve_configuration(
         ),
         debug=defaults.debug,
         verify_correctness=defaults.verify_correctness,
+        start_number=defaults.start_number,
     )

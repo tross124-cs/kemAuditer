@@ -153,7 +153,7 @@ static int measure_sample(
     return 1;
 }
 
-/* Generate one keypair, prepare both ciphertext sets, and time them in random order. */
+/* Generate independent keypairs and ciphertext sets, then time in random order. */
 static int measure_batch(
     WC_RNG *rng,
     const char *mutation,
@@ -164,23 +164,39 @@ static int measure_batch(
     uint8_t *decapsulated_secrets,
     double *valid_result,
     double *invalid_result) {
-    MlKemKey key = {0};
+    MlKemKey valid_key = {0};
+    MlKemKey invalid_key = {0};
+    uint8_t invalid_candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
     uint8_t order;
-    int key_initialized = 0;
+    int valid_key_initialized = 0;
+    int invalid_key_initialized = 0;
     int success = 0;
 
-    if (!kem_key_init(&key)) {
+    if (!kem_key_init(&valid_key)) {
         fprintf(stderr,
-                "wolfSSL ML-KEM key initialization failed in batch %zu.\n",
+                "wolfSSL ML-KEM valid-sample key initialization failed in batch %zu.\n",
                 batch_number);
         goto cleanup;
     }
-    key_initialized = 1;
-
-    if (!kem_key_generate(&key, rng)) {
+    valid_key_initialized = 1;
+    if (!kem_key_init(&invalid_key)) {
         fprintf(stderr,
-                "wolfSSL ML-KEM key generation failed in batch %zu.\n",
+                "wolfSSL ML-KEM invalid-sample key initialization failed in batch %zu.\n",
+                batch_number);
+        goto cleanup;
+    }
+    invalid_key_initialized = 1;
+
+    if (!kem_key_generate(&valid_key, rng)) {
+        fprintf(stderr,
+                "wolfSSL ML-KEM valid-sample key generation failed in batch %zu.\n",
+                batch_number);
+        goto cleanup;
+    }
+    if (!kem_key_generate(&invalid_key, rng)) {
+        fprintf(stderr,
+                "wolfSSL ML-KEM invalid-sample key generation failed in batch %zu.\n",
                 batch_number);
         goto cleanup;
     }
@@ -192,17 +208,25 @@ static int measure_batch(
             invalid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
 
         if (!kem_encapsulate(
-                &key, valid_ciphertext, encapsulated_secret, rng)) {
+                &valid_key, valid_ciphertext, encapsulated_secret, rng)) {
             fprintf(stderr,
-                    "wolfSSL ML-KEM encapsulation failed in batch %zu.\n",
+                    "wolfSSL ML-KEM valid-sample encapsulation failed in batch %zu.\n",
                     batch_number);
             goto cleanup;
         }
         result_sink ^= encapsulated_secret[0];
 
+        if (!kem_encapsulate(
+                &invalid_key, invalid_candidate, encapsulated_secret, rng)) {
+            fprintf(stderr,
+                    "wolfSSL ML-KEM invalid-sample encapsulation failed in batch %zu.\n",
+                    batch_number);
+            goto cleanup;
+        }
+        result_sink ^= encapsulated_secret[0];
         if (!mutate_ciphertext(
                 invalid_ciphertext,
-                valid_ciphertext,
+                invalid_candidate,
                 KEM_CRYPTO_CIPHERTEXTBYTES,
                 mutation)) {
             fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
@@ -218,13 +242,13 @@ static int measure_batch(
     if ((order & 1) != 0) {
         success =
             measure_sample(
-                &key,
+                &valid_key,
                 valid_ciphertexts,
                 decapsulated_secrets,
                 batch_size,
                 valid_result) &&
             measure_sample(
-                &key,
+                &invalid_key,
                 invalid_ciphertexts,
                 decapsulated_secrets,
                 batch_size,
@@ -233,13 +257,13 @@ static int measure_batch(
     else {
         success =
             measure_sample(
-                &key,
+                &invalid_key,
                 invalid_ciphertexts,
                 decapsulated_secrets,
                 batch_size,
                 invalid_result) &&
             measure_sample(
-                &key,
+                &valid_key,
                 valid_ciphertexts,
                 decapsulated_secrets,
                 batch_size,
@@ -253,8 +277,12 @@ static int measure_batch(
     }
 
 cleanup:
-    if (key_initialized && !kem_key_free(&key)) {
-        fprintf(stderr, "Failed to free the wolfSSL ML-KEM batch key.\n");
+    if (invalid_key_initialized && !kem_key_free(&invalid_key)) {
+        fprintf(stderr, "Failed to free the wolfSSL ML-KEM invalid-sample batch key.\n");
+        success = 0;
+    }
+    if (valid_key_initialized && !kem_key_free(&valid_key)) {
+        fprintf(stderr, "Failed to free the wolfSSL ML-KEM valid-sample batch key.\n");
         success = 0;
     }
     return success;

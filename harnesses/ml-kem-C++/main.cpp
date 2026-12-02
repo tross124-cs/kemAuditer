@@ -380,24 +380,27 @@ void run_experiment(const Options& options) {
       std::cout << "Timing batch " << batch + 1 << "/" << options.batches << std::endl;
     }
 
-    auto keypair = generate_keypair<Scheme>();
+    auto valid_keypair = generate_keypair<Scheme>();
+    auto invalid_keypair = generate_keypair<Scheme>();
     std::vector<typename Scheme::Ciphertext> valid(options.batch_size);
     std::vector<typename Scheme::Ciphertext> invalid(options.batch_size);
     for (std::size_t i = 0; i < options.batch_size; ++i) {
-      auto encapsulation = encapsulate<Scheme>(keypair.public_key);
-      valid[i] = encapsulation.ciphertext;
-      invalid[i] = mutate_ciphertext<Scheme>(valid[i], options.mutation);
-      result_sink = static_cast<std::uint8_t>(result_sink ^ encapsulation.secret[0]);
+      auto valid_encapsulation = encapsulate<Scheme>(valid_keypair.public_key);
+      auto invalid_encapsulation = encapsulate<Scheme>(invalid_keypair.public_key);
+      valid[i] = valid_encapsulation.ciphertext;
+      invalid[i] = mutate_ciphertext<Scheme>(invalid_encapsulation.ciphertext, options.mutation);
+      result_sink = static_cast<std::uint8_t>(
+        result_sink ^ valid_encapsulation.secret[0] ^ invalid_encapsulation.secret[0]);
     }
 
     std::array<std::uint8_t, 1> sample_order{};
     random_bytes(sample_order);
     if ((sample_order[0] & 1U) != 0) {
-      valid_results[batch] = measure_sample<Scheme>(keypair.secret_key, valid);
-      invalid_results[batch] = measure_sample<Scheme>(keypair.secret_key, invalid);
+      valid_results[batch] = measure_sample<Scheme>(valid_keypair.secret_key, valid);
+      invalid_results[batch] = measure_sample<Scheme>(invalid_keypair.secret_key, invalid);
     } else {
-      invalid_results[batch] = measure_sample<Scheme>(keypair.secret_key, invalid);
-      valid_results[batch] = measure_sample<Scheme>(keypair.secret_key, valid);
+      invalid_results[batch] = measure_sample<Scheme>(invalid_keypair.secret_key, invalid);
+      valid_results[batch] = measure_sample<Scheme>(valid_keypair.secret_key, valid);
     }
   }
 
