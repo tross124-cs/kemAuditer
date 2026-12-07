@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-/* N is the batch count; B is the ciphertext count in each batch. */
-int run(const char *mutation, size_t batches, size_t batch_size);
+int run_one_sample(const char *sample, size_t batch_size);
+int run_worker(size_t batch_size);
 
 #endif

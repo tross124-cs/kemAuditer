@@ -3,6 +3,6 @@
 
 #include <stddef.h>
 
-int run(const char *mutation, size_t batches, size_t batch_size);
+int run_one_sample(const char *sample, size_t batch_size);
 
 #endif

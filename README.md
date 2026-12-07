@@ -2,63 +2,72 @@
 
 ## Shared harness configuration
 
-[`config.json`](./config.json) stores the default parameter-set level, mutation,
-number of batches (`batches` / N), and ciphertexts per batch (`batch_size` / B)
-for the PQClean, Libcrux, liboqs, mlkem-native, AWS-LC, Bouncy Castle,
-itzmeanjan/ml-kem C++, pq-crystals Kyber, Kyber-K2SO, RustCrypto, Go stdlib,
-CIRCL, and wolfSSL harnesses. Runtime CLI flags override environment
-variables, which override the JSON defaults. Set `debug` to `true` to print
-the current correctness and timing batch number as each batch begins; it
-defaults to `false`. `KEMAUDITER_DEBUG` can override the JSON setting.
-Set `verify_correctness` to `false` to skip pre-timing correctness checks; it
-defaults to `true`, and `KEMAUDITER_VERIFY_CORRECTNESS` can override it. Each
-timing result records the setting in its `verify_correctness` JSON field.
-Set `start_number` to choose the 1-based starting combination in the full
-`run_all_harnesses.py` matrix; it defaults to `1`. For example, set it to `16`
-to resume at experiment 16 of 114.
+[`config.json`](./config.json) stores the default ML-KEM level, batch count
+(`batches` / N), ciphertexts per batch (`batch_size` / B), debug setting, and
+correctness-verification setting. Set `disable_go_harnesses` to `true` to skip
+the `kyber-k2so`, `stdlib`, and `circl` harnesses when running
+`run_all_harnesses.py`; it defaults to `false`. Runtime CLI flags override
+environment variables, which override the JSON defaults. Go stdlib supports
+only levels 768 and 1024 because `crypto/mlkem` does not expose ML-KEM-512.
 
-The compiled harnesses also support build-time defaults through
-`KEMAUDITER_LEVEL`, `KEMAUDITER_MUTATION`, `KEMAUDITER_BATCHES`, and
-`KEMAUDITER_BATCH_SIZE`. PQClean, mlkem-native, and AWS-LC accept NMAKE
-variables `MLKEM`, `N`, `B`, and `MUTATION`; Libcrux reads the same environment
-variables in its build script. liboqs, Bouncy Castle, itzmeanjan/ml-kem C++,
-Kyber-K2SO, Go stdlib, and CIRCL are runtime-configured harnesses. Go stdlib
-supports only ML-KEM-768 and ML-KEM-1024 because `crypto/mlkem` does not expose
-the 512 parameter set.
+Each run creates one JSON file per supported harness and level. Each file
+contains four independent arrays: `valid`, `invalid-first-bit`,
+`invalid-last-bit`, and `invalid-random-bits`; every array receives N batches.
+The metadata includes the algorithm, library, level, N, B, UTC timestamp, and
+`verify_correctness` value. No `mutation` field is used.
 
-Each harness writes standardized raw timing JSON files to its own `results/`
-directory, with filenames that distinguish the library, level, mutation, N,
-and B. Every result includes a UTC ISO 8601 `datetime` timestamp and the
-`verify_correctness` setting.
+Every batch generates its own keypair and ciphertext set for only its selected
+sample category. Key generation, encapsulation, and mutation occur outside the
+timed region; only decapsulation is timed. The arrays are independent samples
+and are not paired by index.
 
-For each timing batch, valid and invalid measurements use independent keypairs
-and independently generated ciphertext sets. Input generation and ciphertext
-mutation happen before timing; only decapsulation is measured. Invalid
-ciphertexts are mutated from the separately generated invalid sample set and
-decapsulated with that set's corresponding private key.
+## Independent t-tests
 
-## Paired t-tests
+Run two-sided Welch independent-sample t-tests for every current results file
+with `python run_all_t_tests.py`, or archived files with
+`python run_all_t_tests.py --archive`. For each invalid array, the script
+compares it with the file's `valid` array. Historical files containing a
+single `invalid` array are also supported.
 
-Run paired t-tests on current harness results with `python run_all_t_tests.py`,
-or on archived results with `python run_all_t_tests.py --archive`. Each file's
-`valid` and `invalid` timing arrays are paired by their original index.
-`analysis/paired_t_test.py <results-file>` runs the test on one file.
+Run the analysis on one file with
+`python analysis/independent_t_test.py <results-file>`.
 
-## Run the full harness matrix
+Generate a LaTeX table of KS-test p-values and D statistics for one archived
+parameter level with:
 
-From the repository root, run the matrix runner in a Visual Studio Developer
-PowerShell:
+```powershell
+python archive_results_table.py archive/<archive-folder> --level 768
+```
+
+The script writes `ks_results_table_ml-kem-<level>.txt` in the archive folder,
+wrapped in a captioned LaTeX `table`. Each library spans two rows: p-values
+align with the library name, with the KS statistic D in parentheses directly
+below. Library labels match their archive folder names. P-values below 0.05
+are bold, and values below 0.0001 are shown as `<0.0001` to keep the table
+compact.
+The caption includes N (batches) and B (items per batch), and the generator
+checks that these values match across results for the selected level. JSON
+files under any `incomplete` directory are ignored.
+
+## Run the experiment
+
+On Windows, use a Visual Studio Developer PowerShell so NMAKE can locate the
+MSVC headers and libraries; keep MinGW-w64 available for the CMake harnesses.
+From the repository root, run:
 
 ```powershell
 python run_all_harnesses.py
 ```
 
-It invokes each harness's `main.py` for every supported level/mutation pair,
-using N and B from `config.json` unless overridden with `--batches` and
-`--batch-size`. The matrix starts at `start_number` from `config.json`, or at
-the position passed with `--start-number`. It continues after a failed
-combination and returns a nonzero exit code if any run fails. Use `--dry-run`
-to list the commands without executing them. The pq-crystals entry measures the
-original Round 3 Kyber reference implementation; it is not FIPS 203 ML-KEM. Go
-stdlib skips ML-KEM-512 because `crypto/mlkem` does not implement that parameter
-set.
+The runner builds each selected harness/level and creates result files with
+empty arrays, then executes batches consecutively. By default this creates 38
+files and runs 152 × N one-batch executions; with `disable_go_harnesses` set,
+it creates 30 files and runs 120 × N executions. At each step it randomly
+selects one remaining sample stream, weighted by that stream's remaining
+batch count. A worker process stays open for each selected harness/level, but
+only one worker is asked to run a batch at a time. Use `--batches` and
+`--batch-size` to override the configuration, and `--dry-run` to show the
+planned run size without building or running the harnesses.
+
+The pq-crystals entry measures the original Round 3 Kyber reference
+implementation; it is not FIPS 203 ML-KEM.

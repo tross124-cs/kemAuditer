@@ -5,10 +5,27 @@ use rand::{TryRng, rngs::SysRng};
 use std::hint::black_box;
 use std::time::Instant;
 
-use crate::export::export_results;
 use crate::kem::{Kem, MlKem512, MlKem768, MlKem1024};
 use crate::mutation::{MutationMethod, alter_ciphertext};
 use crate::parameter_set::ParameterSet;
+
+const SAMPLE_CATEGORIES: [&str; 4] = [
+    "valid",
+    "invalid-first-bit",
+    "invalid-last-bit",
+    "invalid-random-bits",
+];
+
+pub(crate) struct PreparedBatch<K: Kem> {
+    key_pair: K::KeyPair,
+    ciphertexts: Vec<K::Ciphertext>,
+}
+
+pub(crate) enum PreparedSamples {
+    MlKem512(Vec<PreparedBatch<MlKem512>>),
+    MlKem768(Vec<PreparedBatch<MlKem768>>),
+    MlKem1024(Vec<PreparedBatch<MlKem1024>>),
+}
 
 // Fill a fixed-size seed from the system random number generator.
 fn random_array<const L: usize>() -> [u8; L] {
@@ -41,93 +58,110 @@ fn measure_batch<K: Kem>(private_key: &K::PrivateKey, ciphertexts: &[K::Cipherte
     start.elapsed().as_nanos() as f64 / ciphertexts.len() as f64
 }
 
-fn run_for<K: Kem>(
-    parameter_set: ParameterSet,
-    mutation: MutationMethod,
-    batches: usize,
-    batch_size: usize,
-) -> Result<(), String> {
-    // N is the batch count and B is the ciphertext count per batch.
-    let mut valid_results: Vec<f64> = Vec::with_capacity(batches);
-    let mut invalid_results: Vec<f64> = Vec::with_capacity(batches);
-    let debug = std::env::var("KEMAUDITER_DEBUG")
-        .map(|value| value == "1")
-        .unwrap_or(false);
-
-    warmup::<K>(mutation)?;
-
-    for batch in 0..batches {
-        if debug {
-            println!("Timing batch {}/{}", batch + 1, batches);
-        }
-
-        let valid_key_pair =
-            K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
-        let invalid_key_pair =
-            K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
-        let mut valid = Vec::with_capacity(batch_size);
-        let mut invalid = Vec::with_capacity(batch_size);
-
-        for _ in 0..batch_size {
-            let (valid_ciphertext, valid_secret) = K::encapsulate(
-                K::public_key(&valid_key_pair),
-                random_array::<SHARED_SECRET_SIZE>(),
-            );
-            let (invalid_ciphertext, invalid_secret) = K::encapsulate(
-                K::public_key(&invalid_key_pair),
-                random_array::<SHARED_SECRET_SIZE>(),
-            );
-            valid.push(valid_ciphertext);
-            invalid.push(alter_ciphertext(&invalid_ciphertext, mutation)?);
-            black_box((valid_secret, invalid_secret));
-        }
-
-        let mut samples = vec![(true, valid), (false, invalid)];
-        if random_array::<1>()[0] & 1 == 1 {
-            samples.swap(0, 1);
-        }
-
-        for (is_valid, sample) in samples {
-            let average_ns = if is_valid {
-                measure_batch::<K>(K::private_key(&valid_key_pair), &sample)
-            } else {
-                measure_batch::<K>(K::private_key(&invalid_key_pair), &sample)
-            };
-            if is_valid {
-                valid_results.push(average_ns);
-            } else {
-                invalid_results.push(average_ns);
-            }
-        }
-    }
-
-    export_results(
-        &valid_results,
-        &invalid_results,
-        parameter_set.algorithm_name(),
-        parameter_set.level(),
-        mutation.as_str(),
-        batches,
-        batch_size,
-    );
-
-    println!("Timing experiment completed!");
-    println!("Valid measurements: {}", valid_results.len());
-    println!("Invalid measurements: {}", invalid_results.len());
-    Ok(())
+fn run_for<K: Kem>(sample: &str, batch_size: usize) -> Result<f64, String> {
+    let prepared = prepare_for::<K>(sample, batch_size)?;
+    Ok(measure_batch::<K>(
+        K::private_key(&prepared.key_pair),
+        &prepared.ciphertexts,
+    ))
 }
 
-pub fn run(
+fn prepare_for<K: Kem>(sample: &str, batch_size: usize) -> Result<PreparedBatch<K>, String> {
+    let (mutation, is_valid) = match sample {
+        "valid" => (MutationMethod::FirstBit, true),
+        "invalid-first-bit" => (MutationMethod::FirstBit, false),
+        "invalid-last-bit" => (MutationMethod::LastBit, false),
+        "invalid-random-bits" => (MutationMethod::RandomBits, false),
+        _ => return Err(format!("Unsupported sample category: {sample}")),
+    };
+    warmup::<K>(mutation)?;
+    let key_pair = K::generate_key_pair(random_array::<KEY_GENERATION_SEED_SIZE>());
+    let mut ciphertexts = Vec::with_capacity(batch_size);
+    for _ in 0..batch_size {
+        let (ciphertext, shared_secret) = K::encapsulate(
+            K::public_key(&key_pair),
+            random_array::<SHARED_SECRET_SIZE>(),
+        );
+        ciphertexts.push(if is_valid {
+            ciphertext
+        } else {
+            alter_ciphertext(&ciphertext, mutation)?
+        });
+        black_box(shared_secret);
+    }
+    Ok(PreparedBatch {
+        key_pair,
+        ciphertexts,
+    })
+}
+
+fn prepare_all_for<K: Kem>(batch_size: usize) -> Result<Vec<PreparedBatch<K>>, String> {
+    SAMPLE_CATEGORIES
+        .iter()
+        .map(|sample| prepare_for::<K>(sample, batch_size))
+        .collect()
+}
+
+fn sample_index(sample: &str) -> Result<usize, String> {
+    SAMPLE_CATEGORIES
+        .iter()
+        .position(|category| *category == sample)
+        .ok_or_else(|| format!("Unsupported sample category: {sample}"))
+}
+
+fn measure_prepared<K: Kem>(samples: &[PreparedBatch<K>], index: usize) -> Result<f64, String> {
+    let prepared = samples
+        .get(index)
+        .ok_or_else(|| "Prepared sample category is unavailable".to_owned())?;
+    Ok(measure_batch::<K>(
+        K::private_key(&prepared.key_pair),
+        &prepared.ciphertexts,
+    ))
+}
+
+pub(crate) fn prepare_samples(
     parameter_set: ParameterSet,
-    mutation: MutationMethod,
-    batches: usize,
     batch_size: usize,
-) -> Result<(), String> {
+) -> Result<PreparedSamples, String> {
+    if batch_size == 0 {
+        return Err("batch-size must be positive".to_owned());
+    }
     match parameter_set {
-        ParameterSet::MlKem512 => run_for::<MlKem512>(parameter_set, mutation, batches, batch_size),
-        ParameterSet::MlKem768 => run_for::<MlKem768>(parameter_set, mutation, batches, batch_size),
-        ParameterSet::MlKem1024 => {
-            run_for::<MlKem1024>(parameter_set, mutation, batches, batch_size)
-        }
+        ParameterSet::MlKem512 => Ok(PreparedSamples::MlKem512(prepare_all_for::<MlKem512>(
+            batch_size,
+        )?)),
+        ParameterSet::MlKem768 => Ok(PreparedSamples::MlKem768(prepare_all_for::<MlKem768>(
+            batch_size,
+        )?)),
+        ParameterSet::MlKem1024 => Ok(PreparedSamples::MlKem1024(prepare_all_for::<MlKem1024>(
+            batch_size,
+        )?)),
+    }
+}
+
+pub(crate) fn measure_prepared_sample(
+    samples: &PreparedSamples,
+    sample: &str,
+) -> Result<f64, String> {
+    let index = sample_index(sample)?;
+    match samples {
+        PreparedSamples::MlKem512(batches) => measure_prepared::<MlKem512>(batches, index),
+        PreparedSamples::MlKem768(batches) => measure_prepared::<MlKem768>(batches, index),
+        PreparedSamples::MlKem1024(batches) => measure_prepared::<MlKem1024>(batches, index),
+    }
+}
+
+pub fn run_one_sample(
+    parameter_set: ParameterSet,
+    sample: &str,
+    batch_size: usize,
+) -> Result<f64, String> {
+    if batch_size == 0 {
+        return Err("batch-size must be positive".to_owned());
+    }
+    match parameter_set {
+        ParameterSet::MlKem512 => run_for::<MlKem512>(sample, batch_size),
+        ParameterSet::MlKem768 => run_for::<MlKem768>(sample, batch_size),
+        ParameterSet::MlKem1024 => run_for::<MlKem1024>(sample, batch_size),
     }
 }

@@ -25,11 +25,4 @@ impl ParameterSet {
         }
     }
 
-    pub(crate) fn level(self) -> u16 {
-        match self {
-            Self::MlKem512 => 512,
-            Self::MlKem768 => 768,
-            Self::MlKem1024 => 1024,
-        }
-    }
 }

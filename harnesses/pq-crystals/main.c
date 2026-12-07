@@ -46,15 +46,21 @@ static void print_usage(const char *program) {
 
 int main(int argc, char *argv[]) {
     const char *mutation = DEFAULT_MUTATION;
+    const char *sample = NULL;
     size_t batches = N_BATCHES;
     size_t batch_size = CIPHERTEXTS_PER_BATCH;
     int run_correctness = 0;
+    int worker_mode = 0;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--correctness") == 0) {
             run_correctness = 1;
+        } else if (strcmp(argv[i], "--worker") == 0) {
+            worker_mode = 1;
         } else if (strcmp(argv[i], "--mutation") == 0 && i + 1 < argc) {
             mutation = argv[++i];
+        } else if (strcmp(argv[i], "--sample") == 0 && i + 1 < argc) {
+            sample = argv[++i];
         } else if (strcmp(argv[i], "--batches") == 0 && i + 1 < argc) {
             if (!parse_positive_size(argv[++i], &batches)) {
                 fprintf(stderr, "--batches must be a positive integer.\n");
@@ -81,7 +87,22 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
     if (run_correctness) {
+        if (worker_mode || sample != NULL) {
+            fprintf(stderr, "--correctness cannot be combined with sample mode.\n");
+            return EXIT_FAILURE;
+        }
         return verify_correctness(mutation, batches, batch_size);
     }
-    return run(mutation, batches, batch_size);
+    if (worker_mode) {
+        if (sample != NULL) {
+            fprintf(stderr, "--worker cannot be combined with --sample.\n");
+            return EXIT_FAILURE;
+        }
+        return run_worker(batch_size);
+    }
+    if (sample == NULL) {
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+    return run_one_sample(sample, batch_size);
 }

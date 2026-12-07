@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -150,128 +151,210 @@ static int measure_sample(
     return 1;
 }
 
-/* Prepare and time valid and invalid samples using independent keypairs. */
-static int measure_batch(
-    const char *mutation,
-    size_t batch_number,
-    size_t batch_size,
-    uint8_t *valid_ciphertexts,
-    uint8_t *invalid_ciphertexts,
-    uint8_t *decapsulated_secrets,
-    double *valid_result,
-    double *invalid_result) {
-    EVP_PKEY *valid_key = kem_generate_keypair();
-    EVP_PKEY *invalid_key = NULL;
-    EVP_PKEY_CTX *valid_context = NULL;
-    EVP_PKEY_CTX *invalid_context = NULL;
-    uint8_t invalid_candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
+static const char *mutation_for_sample(const char *sample) {
+    if (strcmp(sample, "invalid-first-bit") == 0) {
+        return "first-bit";
+    }
+    if (strcmp(sample, "invalid-last-bit") == 0) {
+        return "last-bit";
+    }
+    if (strcmp(sample, "invalid-random-bits") == 0) {
+        return "random-bits";
+    }
+    return NULL;
+}
+
+int run_one_sample(const char *sample, size_t batch_size) {
+    const char *mutation = mutation_for_sample(sample);
+    EVP_PKEY *key = NULL;
+    EVP_PKEY_CTX *context = NULL;
+    uint8_t *ciphertexts = NULL;
+    uint8_t *decapsulated_secrets = NULL;
+    uint8_t candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
-    uint8_t order;
-    int success = 0;
+    double timing;
+    size_t ciphertexts_size;
+    size_t secrets_size;
+    int status = EXIT_FAILURE;
 
-    if (valid_key == NULL) {
-        fprintf(stderr, "AWS-LC valid-sample keypair generation failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
+    if (strcmp(sample, "valid") != 0 && mutation == NULL) {
+        fprintf(stderr, "Unsupported sample category: %s.\n", sample);
+        return status;
     }
-    invalid_key = kem_generate_keypair();
-    if (invalid_key == NULL) {
-        fprintf(stderr, "AWS-LC invalid-sample keypair generation failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
+    if (!timer_initialize()) {
+        fprintf(stderr, "Failed to initialize the high-resolution timer.\n");
+        return status;
     }
-    valid_context = kem_create_operation_context(valid_key);
-    invalid_context = kem_create_operation_context(invalid_key);
-    if (valid_context == NULL || invalid_context == NULL) {
-        fprintf(stderr, "AWS-LC operation context creation failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
+    if (batch_size == 0 ||
+            batch_size > SIZE_MAX / KEM_CRYPTO_CIPHERTEXTBYTES ||
+            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES) {
+        fprintf(stderr, "Experiment workload is out of range.\n");
+        return status;
     }
 
+    ciphertexts_size = batch_size * KEM_CRYPTO_CIPHERTEXTBYTES;
+    secrets_size = batch_size * KEM_CRYPTO_BYTES;
+    ciphertexts = malloc(ciphertexts_size);
+    decapsulated_secrets = malloc(secrets_size);
+    if (ciphertexts == NULL || decapsulated_secrets == NULL) {
+        fprintf(stderr, "Failed to allocate experiment buffers.\n");
+        goto cleanup;
+    }
+
+    if (!warmup(mutation == NULL ? "first-bit" : mutation)) {
+        goto cleanup;
+    }
+    key = kem_generate_keypair();
+    if (key == NULL) {
+        fprintf(stderr, "AWS-LC sample keypair generation failed.\n");
+        goto cleanup;
+    }
+    context = kem_create_operation_context(key);
+    if (context == NULL) {
+        fprintf(stderr, "AWS-LC operation context creation failed.\n");
+        goto cleanup;
+    }
     for (size_t i = 0; i < batch_size; ++i) {
-        uint8_t *valid_ciphertext =
-            valid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-        uint8_t *invalid_ciphertext =
-            invalid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-
-        if (!kem_encapsulate(valid_context, valid_ciphertext, encapsulated_secret)) {
-            fprintf(stderr, "AWS-LC valid-sample encapsulation failed in batch %zu.\n",
-                    batch_number);
+        uint8_t *ciphertext = ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+        if (!kem_encapsulate(context, candidate, encapsulated_secret)) {
+            fprintf(stderr, "AWS-LC sample encapsulation failed.\n");
             goto cleanup;
         }
         result_sink ^= encapsulated_secret[0];
-        if (!kem_encapsulate(invalid_context, invalid_candidate, encapsulated_secret)) {
-            fprintf(stderr, "AWS-LC invalid-sample encapsulation failed in batch %zu.\n",
-                    batch_number);
-            goto cleanup;
-        }
-        result_sink ^= encapsulated_secret[0];
-        if (!mutate_ciphertext(
-                invalid_ciphertext,
-                invalid_candidate,
-                KEM_CRYPTO_CIPHERTEXTBYTES,
-                mutation)) {
+        if (mutation == NULL) {
+            memcpy(ciphertext, candidate, KEM_CRYPTO_CIPHERTEXTBYTES);
+        } else if (
+                !mutate_ciphertext(
+                    ciphertext, candidate, KEM_CRYPTO_CIPHERTEXTBYTES, mutation)) {
             fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
             goto cleanup;
         }
     }
-
-    if (randombytes(&order, sizeof(order)) != 0) {
-        fprintf(stderr, "Failed to randomize sample order.\n");
+    if (!measure_sample(
+            context, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+        fprintf(stderr, "Timed AWS-LC decapsulation failed.\n");
         goto cleanup;
     }
-    if ((order & 1) != 0) {
-        success =
-            measure_sample(
-                valid_context,
-                valid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                valid_result) &&
-            measure_sample(
-                invalid_context,
-                invalid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                invalid_result);
-    } else {
-        success =
-            measure_sample(
-                invalid_context,
-                invalid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                invalid_result) &&
-            measure_sample(
-                valid_context,
-                valid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                valid_result);
-    }
-    if (!success) {
-        fprintf(stderr, "Timed AWS-LC decapsulation failed in batch %zu.\n",
-                batch_number);
-    }
+    printf("KEMAUDITER_SAMPLE_RESULT=%.9f\n", timing);
+    fflush(stdout);
+    status = EXIT_SUCCESS;
 
 cleanup:
-    EVP_PKEY_CTX_free(invalid_context);
-    EVP_PKEY_CTX_free(valid_context);
-    EVP_PKEY_free(invalid_key);
-    EVP_PKEY_free(valid_key);
-    return success;
+    EVP_PKEY_CTX_free(context);
+    EVP_PKEY_free(key);
+    free(ciphertexts);
+    free(decapsulated_secrets);
+    return status;
 }
 
-/*
- * Generate batches, randomize whether valid or invalid ciphertexts are timed
- * first, and export one per-ciphertext timing sample for each class per batch.
- */
-int run(const char *mutation, size_t batches, size_t batch_size) {
-    uint8_t *valid_ciphertexts = NULL;
-    uint8_t *invalid_ciphertexts = NULL;
+#define WORKER_CONDITION_COUNT 4
+
+static const char *const worker_sample_names[WORKER_CONDITION_COUNT] = {
+    "valid",
+    "invalid-first-bit",
+    "invalid-last-bit",
+    "invalid-random-bits",
+};
+
+static const char *const worker_mutations[WORKER_CONDITION_COUNT] = {
+    NULL,
+    "first-bit",
+    "last-bit",
+    "random-bits",
+};
+
+static size_t worker_condition_for_sample(const char *sample) {
+    for (size_t i = 0; i < WORKER_CONDITION_COUNT; ++i) {
+        if (strcmp(sample, worker_sample_names[i]) == 0) {
+            return i;
+        }
+    }
+    return WORKER_CONDITION_COUNT;
+}
+
+static void free_worker_buffers(
+    uint8_t *ciphertexts[WORKER_CONDITION_COUNT],
+    uint8_t *decapsulated_secrets,
+    uint8_t *encapsulated_secrets) {
+    for (size_t i = 0; i < WORKER_CONDITION_COUNT; ++i) {
+        free(ciphertexts[i]);
+    }
+    free(decapsulated_secrets);
+    free(encapsulated_secrets);
+}
+
+static int prepare_worker_batch(
+    EVP_PKEY **key,
+    EVP_PKEY_CTX **context,
+    uint8_t *ciphertexts[WORKER_CONDITION_COUNT],
+    uint8_t *decapsulated_secrets,
+    uint8_t *encapsulated_secrets,
+    size_t batch_size) {
+    EVP_PKEY_CTX_free(*context);
+    EVP_PKEY_free(*key);
+    *context = NULL;
+    *key = kem_generate_keypair();
+    if (*key == NULL) {
+        fprintf(stderr, "AWS-LC worker keypair generation failed.\n");
+        return 0;
+    }
+    *context = kem_create_operation_context(*key);
+    if (*context == NULL) {
+        fprintf(stderr, "AWS-LC worker operation-context creation failed.\n");
+        return 0;
+    }
+    for (size_t i = 0; i < batch_size; ++i) {
+        uint8_t *valid_ciphertext =
+            ciphertexts[0] + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+        if (!kem_encapsulate(
+                *context,
+                valid_ciphertext,
+                encapsulated_secrets + i * KEM_CRYPTO_BYTES)) {
+            fprintf(stderr, "AWS-LC worker encapsulation failed.\n");
+            return 0;
+        }
+        result_sink ^= encapsulated_secrets[i * KEM_CRYPTO_BYTES];
+        for (size_t condition = 1;
+             condition < WORKER_CONDITION_COUNT;
+             ++condition) {
+            if (!mutate_ciphertext(
+                    ciphertexts[condition] +
+                        i * KEM_CRYPTO_CIPHERTEXTBYTES,
+                    valid_ciphertext,
+                    KEM_CRYPTO_CIPHERTEXTBYTES,
+                    worker_mutations[condition])) {
+                fprintf(stderr, "AWS-LC worker ciphertext mutation failed.\n");
+                return 0;
+            }
+        }
+    }
+    for (size_t condition = 0;
+         condition < WORKER_CONDITION_COUNT;
+         ++condition) {
+        if (!kem_decapsulate(
+                *context, decapsulated_secrets, ciphertexts[condition])) {
+            fprintf(stderr, "AWS-LC worker preparation decapsulation failed.\n");
+            return 0;
+        }
+        if (condition == 0 &&
+                memcmp(
+                    decapsulated_secrets,
+                    encapsulated_secrets,
+                    KEM_CRYPTO_BYTES) != 0) {
+            fprintf(stderr, "AWS-LC worker valid ciphertext check failed.\n");
+            return 0;
+        }
+        result_sink ^= decapsulated_secrets[0];
+    }
+    return 1;
+}
+
+int run_worker(size_t batch_size) {
+    EVP_PKEY *key = NULL;
+    EVP_PKEY_CTX *context = NULL;
+    uint8_t *ciphertexts[WORKER_CONDITION_COUNT] = {NULL, NULL, NULL, NULL};
     uint8_t *decapsulated_secrets = NULL;
-    double *valid_results = NULL;
-    double *invalid_results = NULL;
+    uint8_t *encapsulated_secrets = NULL;
     size_t ciphertexts_size;
     size_t secrets_size;
     int status = EXIT_FAILURE;
@@ -280,67 +363,75 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
         fprintf(stderr, "Failed to initialize the high-resolution timer.\n");
         return status;
     }
-    if (batches == 0 || batch_size == 0 ||
+    if (batch_size == 0 ||
             batch_size > SIZE_MAX / KEM_CRYPTO_CIPHERTEXTBYTES ||
-            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES ||
-            batches > SIZE_MAX / sizeof(*valid_results)) {
+            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES) {
         fprintf(stderr, "Experiment workload is out of range.\n");
-        goto cleanup;
+        return status;
     }
-
     ciphertexts_size = batch_size * KEM_CRYPTO_CIPHERTEXTBYTES;
     secrets_size = batch_size * KEM_CRYPTO_BYTES;
-    valid_ciphertexts = malloc(ciphertexts_size);
-    invalid_ciphertexts = malloc(ciphertexts_size);
-    decapsulated_secrets = malloc(secrets_size);
-    valid_results = malloc(batches * sizeof(*valid_results));
-    invalid_results = malloc(batches * sizeof(*invalid_results));
-    if (valid_ciphertexts == NULL || invalid_ciphertexts == NULL ||
-            decapsulated_secrets == NULL || valid_results == NULL ||
-            invalid_results == NULL) {
-        fprintf(stderr, "Failed to allocate experiment buffers.\n");
-        goto cleanup;
-    }
-
-    if (!warmup(mutation)) {
-        goto cleanup;
-    }
-
-    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
-    for (size_t batch = 0; batch < batches; ++batch) {
-        if (debug_setting != NULL && debug_setting[0] == '1') {
-            printf("Timing batch %zu/%zu\n", batch + 1, batches);
-            fflush(stdout);
-        }
-
-        if (!measure_batch(
-                mutation,
-                batch + 1,
-                batch_size,
-                valid_ciphertexts,
-                invalid_ciphertexts,
-                decapsulated_secrets,
-                &valid_results[batch],
-                &invalid_results[batch])) {
+    for (size_t i = 0; i < WORKER_CONDITION_COUNT; ++i) {
+        ciphertexts[i] = malloc(ciphertexts_size);
+        if (ciphertexts[i] == NULL) {
+            fprintf(stderr, "Failed to allocate AWS-LC worker ciphertexts.\n");
             goto cleanup;
         }
     }
-
-    if (!export_results(
-            valid_results, invalid_results, batches, batch_size, mutation)) {
+    decapsulated_secrets = malloc(secrets_size);
+    encapsulated_secrets = malloc(secrets_size);
+    if (decapsulated_secrets == NULL || encapsulated_secrets == NULL) {
+        fprintf(stderr, "Failed to allocate AWS-LC worker secrets.\n");
         goto cleanup;
     }
+    if (!prepare_worker_batch(
+            &key,
+            &context,
+            ciphertexts,
+            decapsulated_secrets,
+            encapsulated_secrets,
+            batch_size)) {
+        goto cleanup;
+    }
+    puts("KEMAUDITER_WORKER_READY=1");
+    fflush(stdout);
 
-    printf("Timing experiment completed!\n");
-    printf("Valid measurements: %zu\n", batches);
-    printf("Invalid measurements: %zu\n", batches);
-    status = EXIT_SUCCESS;
+    {
+        char request[64];
+        while (fgets(request, sizeof(request), stdin) != NULL) {
+            size_t condition;
+            double timing;
+            request[strcspn(request, "\r\n")] = '\0';
+            condition = worker_condition_for_sample(request);
+            if (condition == WORKER_CONDITION_COUNT) {
+                fprintf(stderr, "Unsupported sample category: %s.\n", request);
+                goto cleanup;
+            }
+            if (!measure_sample(
+                    context,
+                    ciphertexts[condition],
+                    decapsulated_secrets,
+                    batch_size,
+                    &timing) ||
+                    !prepare_worker_batch(
+                        &key,
+                        &context,
+                        ciphertexts,
+                        decapsulated_secrets,
+                        encapsulated_secrets,
+                        batch_size)) {
+                goto cleanup;
+            }
+            printf("KEMAUDITER_SAMPLE_RESULT=%.9f\n", timing);
+            fflush(stdout);
+        }
+    }
+    status = ferror(stdin) ? EXIT_FAILURE : EXIT_SUCCESS;
 
 cleanup:
-    free(valid_ciphertexts);
-    free(invalid_ciphertexts);
-    free(decapsulated_secrets);
-    free(valid_results);
-    free(invalid_results);
+    EVP_PKEY_CTX_free(context);
+    EVP_PKEY_free(key);
+    free_worker_buffers(
+        ciphertexts, decapsulated_secrets, encapsulated_secrets);
     return status;
 }

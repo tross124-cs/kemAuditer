@@ -20,13 +20,6 @@ impl MutationMethod {
         }
     }
 
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::FirstBit => "first-bit",
-            Self::LastBit => "last-bit",
-            Self::RandomBits => "random-bits",
-        }
-    }
 }
 
 // Apply the selected bit flip or random XOR mask to a ciphertext copy.

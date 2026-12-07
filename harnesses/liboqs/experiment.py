@@ -2,9 +2,8 @@
 
 import argparse
 import gc
-import random
+import sys
 import time
-from pathlib import Path
 
 import oqs
 
@@ -16,12 +15,13 @@ from parameters import (
     algorithm_name,
     resolve_arguments,
 )
-from results import write_timing_results
 
-
-HARNESS_DIR = Path(__file__).resolve().parent
-RESULTS_DIR = HARNESS_DIR / "results"
-LIBRARY_NAME = HARNESS_DIR.name
+SAMPLE_NAMES = (
+    "valid",
+    "invalid-first-bit",
+    "invalid-last-bit",
+    "invalid-random-bits",
+)
 
 
 # Build the timing-experiment command-line parser.
@@ -30,11 +30,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_parameter_set_argument(parser)
     add_workload_arguments(parser)
     add_mutation_argument(parser)
-    parser.add_argument(
-        "--output",
-        type=Path,
-        help="JSON filename saved inside results/ (default includes the run settings)",
-    )
+    parser.add_argument("--sample", choices=SAMPLE_NAMES)
+    parser.add_argument("--worker", action="store_true")
     return parser
 
 
@@ -46,77 +43,73 @@ def measure_batch(kem: oqs.KeyEncapsulation, ciphertexts: list[bytes]) -> float:
     return (time.perf_counter_ns() - start) / len(ciphertexts)
 
 
-# Collect raw valid and invalid decapsulation samples across N batches.
-def collect_timings(
-    algorithm: str,
-    batches: int,
-    batch_size: int,
-    mutation: str,
-    debug: bool,
-) -> dict[str, list[float]]:
-    timings = {"valid": [], "invalid": []}
+# Collect one selected sample's average decapsulation timing.
+def collect_sample(algorithm: str, batch_size: int, sample: str) -> float:
+    mutation_by_sample = {
+        "invalid-first-bit": "first-bit",
+        "invalid-last-bit": "last-bit",
+        "invalid-random-bits": "random-bits",
+    }
+    if sample not in SAMPLE_NAMES:
+        raise ValueError(f"Unsupported sample category: {sample}")
+    mutation = mutation_by_sample.get(sample)
+    warmup_mutation = mutation or "first-bit"
 
-    with (
-        oqs.KeyEncapsulation(algorithm) as valid_kem,
-        oqs.KeyEncapsulation(algorithm) as invalid_kem,
-    ):
-        valid_public_key = valid_kem.generate_keypair()
-        warmup_ciphertext, _ = valid_kem.encap_secret(valid_public_key)
-        valid_kem.decap_secret(warmup_ciphertext)
-        invalid_warmup = alter_ciphertext(warmup_ciphertext, mutation)
-        valid_kem.decap_secret(invalid_warmup)
+    with oqs.KeyEncapsulation(algorithm) as kem:
+        warmup_public_key = kem.generate_keypair()
+        warmup_ciphertext, _ = kem.encap_secret(warmup_public_key)
+        kem.decap_secret(warmup_ciphertext)
+        kem.decap_secret(alter_ciphertext(warmup_ciphertext, warmup_mutation))
 
         gc_was_enabled = gc.isenabled()
         gc.disable()
         try:
-            for batch in range(batches):
-                if debug:
-                    print(f"Timing batch {batch + 1}/{batches}", flush=True)
-
-                valid_public_key = valid_kem.generate_keypair()
-                invalid_public_key = invalid_kem.generate_keypair()
-                valid_encapsulated = [
-                    valid_kem.encap_secret(valid_public_key)
-                    for _ in range(batch_size)
-                ]
-                invalid_encapsulated = [
-                    invalid_kem.encap_secret(invalid_public_key)
-                    for _ in range(batch_size)
-                ]
-                valid = [ciphertext for ciphertext, _ in valid_encapsulated]
-                invalid = [
-                    alter_ciphertext(ciphertext, mutation)
-                    for ciphertext, _ in invalid_encapsulated
-                ]
-                groups = {
-                    "valid": (valid_kem, valid),
-                    "invalid": (invalid_kem, invalid),
-                }
-
-                order = list(groups)
-                random.shuffle(order)
-                for name in order:
-                    kem, ciphertexts = groups[name]
-                    timings[name].append(measure_batch(kem, ciphertexts))
+            public_key = kem.generate_keypair()
+            ciphertexts = []
+            for _ in range(batch_size):
+                ciphertext, secret = kem.encap_secret(public_key)
+                if mutation is not None:
+                    ciphertext = alter_ciphertext(ciphertext, mutation)
+                ciphertexts.append(ciphertext)
+                _ = secret
+            return measure_batch(kem, ciphertexts)
         finally:
             if gc_was_enabled:
                 gc.enable()
 
-    return timings
+
+# Prepare a shared key and all possible sample batches before the worker accepts a request.
+def prepare_worker_batch(kem: oqs.KeyEncapsulation, batch_size: int) -> dict[str, list[bytes]]:
+    mutation_by_sample = {
+        "invalid-first-bit": "first-bit",
+        "invalid-last-bit": "last-bit",
+        "invalid-random-bits": "random-bits",
+    }
+    warmup_public_key = kem.generate_keypair()
+    warmup_ciphertext, _ = kem.encap_secret(warmup_public_key)
+    kem.decap_secret(warmup_ciphertext)
+    kem.decap_secret(alter_ciphertext(warmup_ciphertext, "first-bit"))
+
+    public_key = kem.generate_keypair()
+    batches = {sample: [] for sample in SAMPLE_NAMES}
+    for _ in range(batch_size):
+        ciphertext, _ = kem.encap_secret(public_key)
+        batches["valid"].append(ciphertext)
+        for sample, mutation in mutation_by_sample.items():
+            batches[sample].append(alter_ciphertext(ciphertext, mutation))
+    return batches
 
 
-# Run the workload and export raw timing JSON to results/.
+# Run one sample or serve sample requests on stdin.
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
     settings = resolve_arguments(parser, args)
 
-    if args.output is not None and (
-        args.output.is_absolute()
-        or args.output.name in ("", ".", "..")
-        or args.output.name != str(args.output)
-    ):
-        parser.error("--output must be a filename saved inside results/")
+    if args.worker and args.sample is not None:
+        parser.error("--worker cannot be combined with --sample")
+    if not args.worker and args.sample is None:
+        parser.error("provide --sample or --worker")
 
     algorithm = algorithm_name(settings.level)
     if algorithm not in oqs.get_enabled_kem_mechanisms():
@@ -125,30 +118,39 @@ def main() -> int:
             "run check_liboqs.py to inspect enabled algorithms"
         )
 
-    timings = collect_timings(
-        algorithm,
-        settings.batches,
-        settings.batch_size,
-        settings.mutation,
-        settings.debug,
-    )
-    output_filename = args.output or Path(
-        f"timing_results_{LIBRARY_NAME}_{algorithm.lower()}_{settings.mutation}_"
-        f"n{settings.batches}_b{settings.batch_size}.json"
-    )
-    output_path = RESULTS_DIR / output_filename
-    write_timing_results(
-        output_path,
-        LIBRARY_NAME,
-        algorithm,
-        int(settings.level),
-        settings.batches,
-        settings.batch_size,
-        settings.mutation,
-        settings.verify_correctness,
-        timings,
-    )
-    print(f"Raw timing samples saved to {output_path}")
+    if args.worker:
+        try:
+            with oqs.KeyEncapsulation(algorithm) as kem:
+                prepared = prepare_worker_batch(kem, settings.batch_size)
+                print("KEMAUDITER_WORKER_READY=1", flush=True)
+                for line in sys.stdin:
+                    sample = line.strip()
+                    try:
+                        ciphertexts = prepared[sample]
+                    except KeyError:
+                        print(f"Sample run failed: Unsupported sample category: {sample}", file=sys.stderr)
+                        return 1
+
+                    gc_was_enabled = gc.isenabled()
+                    gc.disable()
+                    try:
+                        timing = measure_batch(kem, ciphertexts)
+                    finally:
+                        if gc_was_enabled:
+                            gc.enable()
+
+                    prepared = prepare_worker_batch(kem, settings.batch_size)
+                    print(f"KEMAUDITER_SAMPLE_RESULT={timing:.9f}", flush=True)
+        except Exception as error:
+            print(f"Sample run failed: {error}", file=sys.stderr)
+            return 1
+    else:
+        try:
+            timing = collect_sample(algorithm, settings.batch_size, args.sample)
+        except Exception as error:
+            print(f"Sample run failed: {error}", file=sys.stderr)
+            return 1
+        print(f"KEMAUDITER_SAMPLE_RESULT={timing:.9f}")
     return 0
 
 

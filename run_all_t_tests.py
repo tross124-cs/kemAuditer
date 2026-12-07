@@ -1,10 +1,10 @@
-"""Run paired t-tests for every harness result file or every archived result."""
+"""Run independent Welch t-tests for current or archived result files."""
 
 import argparse
 import sys
 from pathlib import Path
 
-from analysis.paired_t_test import run_paired_t_test
+from analysis.independent_t_test import run_independent_t_tests
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -40,7 +40,7 @@ def main() -> int:
     failures = []
     for result_file in result_files:
         try:
-            p_value = run_paired_t_test(result_file)
+            p_values = run_independent_t_tests(result_file)
         except (OSError, ValueError) as error:
             failures.append((result_file, error))
             print(
@@ -48,7 +48,9 @@ def main() -> int:
                 file=sys.stderr,
             )
             continue
-        print(f"{result_file.relative_to(ROOT_DIR)}\np-value={p_value:.4f}")
+        print(result_file.relative_to(ROOT_DIR))
+        for group, p_value in p_values.items():
+            print(f"valid vs {group}: p-value={p_value:.4f}")
 
     if failures:
         print(
@@ -56,7 +58,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"\nCompleted paired t-tests for {len(result_files)} result file(s).")
+    print(f"\nCompleted independent t-tests for {len(result_files)} result file(s).")
     return 0
 
 

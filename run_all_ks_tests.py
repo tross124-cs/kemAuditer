@@ -22,12 +22,14 @@ def main() -> int:
     failures = []
     for result_file in result_files:
         try:
-            p_value = run_ks_test(result_file)
+            p_values = run_ks_test(result_file)
         except (OSError, ValueError) as error:
             failures.append((result_file, error))
             print(f"{result_file.relative_to(ROOT_DIR)}: ERROR: {error}", file=sys.stderr)
             continue
-        print(f"{result_file.relative_to(ROOT_DIR)}\np-value={p_value:.4f}")
+        print(result_file.relative_to(ROOT_DIR))
+        for group, p_value in p_values.items():
+            print(f"valid vs {group}: p-value={p_value:.4f}")
 
     if failures:
         print(f"\n{len(failures)} of {len(result_files)} result file(s) failed.", file=sys.stderr)

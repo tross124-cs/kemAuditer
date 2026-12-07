@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -130,19 +131,197 @@ static int measure_sample(
     return 1;
 }
 
-/* Collect one average valid and invalid sample per batch. */
-int run(const char *mutation, size_t batches, size_t batch_size) {
+static const char *mutation_for_sample(const char *sample) {
+    if (strcmp(sample, "invalid-first-bit") == 0) {
+        return "first-bit";
+    }
+    if (strcmp(sample, "invalid-last-bit") == 0) {
+        return "last-bit";
+    }
+    if (strcmp(sample, "invalid-random-bits") == 0) {
+        return "random-bits";
+    }
+    return NULL;
+}
+
+int run_one_sample(const char *sample, size_t batch_size) {
+    const char *mutation = mutation_for_sample(sample);
     uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
     uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
-    uint8_t invalid_public_key[KEM_CRYPTO_PUBLICKEYBYTES];
-    uint8_t invalid_secret_key[KEM_CRYPTO_SECRETKEYBYTES];
     uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
-    uint8_t invalid_candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
-    uint8_t *valid_ciphertexts = NULL;
-    uint8_t *invalid_ciphertexts = NULL;
+    uint8_t candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
+    uint8_t *ciphertexts = NULL;
     uint8_t *decapsulated_secrets = NULL;
-    double *valid_results = NULL;
-    double *invalid_results = NULL;
+    double timing;
+    size_t ciphertexts_size;
+    size_t secrets_size;
+    int status = EXIT_FAILURE;
+
+    if (strcmp(sample, "valid") != 0 && mutation == NULL) {
+        fprintf(stderr, "Unsupported sample category: %s.\n", sample);
+        return status;
+    }
+    if (!timer_initialize()) {
+        fprintf(stderr, "Failed to initialize the high-resolution timer.\n");
+        return status;
+    }
+
+    if (batch_size == 0 ||
+            batch_size > SIZE_MAX / KEM_CRYPTO_CIPHERTEXTBYTES ||
+            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES) {
+        fprintf(stderr, "Experiment workload is out of range.\n");
+        return status;
+    }
+
+    ciphertexts_size = batch_size * KEM_CRYPTO_CIPHERTEXTBYTES;
+    secrets_size = batch_size * KEM_CRYPTO_BYTES;
+    ciphertexts = malloc(ciphertexts_size);
+    decapsulated_secrets = malloc(secrets_size);
+    if (ciphertexts == NULL || decapsulated_secrets == NULL) {
+        fprintf(stderr, "Failed to allocate experiment buffers.\n");
+        goto cleanup;
+    }
+
+    if (!warmup(public_key, secret_key, mutation == NULL ? "first-bit" : mutation)) {
+        fprintf(stderr, "mlkem-native warmup operation failed.\n");
+        goto cleanup;
+    }
+
+    if (KEM_KEYPAIR(public_key, secret_key) != 0) {
+        fprintf(stderr, "mlkem-native sample keypair generation failed.\n");
+        goto cleanup;
+    }
+    for (size_t i = 0; i < batch_size; ++i) {
+        uint8_t *ciphertext = ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+        if (KEM_ENCAPSULATE(candidate, encapsulated_secret, public_key) != 0) {
+            fprintf(stderr, "mlkem-native sample encapsulation failed.\n");
+            goto cleanup;
+        }
+        result_sink ^= encapsulated_secret[0];
+        if (mutation == NULL) {
+            memcpy(ciphertext, candidate, KEM_CRYPTO_CIPHERTEXTBYTES);
+        } else if (!mutate_ciphertext(
+                       ciphertext, candidate, KEM_CRYPTO_CIPHERTEXTBYTES, mutation)) {
+            fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
+            goto cleanup;
+        }
+    }
+    if (!measure_sample(
+            secret_key, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+        fprintf(stderr, "Timed mlkem-native decapsulation failed.\n");
+        goto cleanup;
+    }
+    printf("KEMAUDITER_SAMPLE_RESULT=%.9f\n", timing);
+    fflush(stdout);
+    status = EXIT_SUCCESS;
+
+cleanup:
+    free(ciphertexts);
+    free(decapsulated_secrets);
+    return status;
+}
+
+#define WORKER_CONDITION_COUNT 4
+
+static const char *const worker_sample_names[WORKER_CONDITION_COUNT] = {
+    "valid",
+    "invalid-first-bit",
+    "invalid-last-bit",
+    "invalid-random-bits",
+};
+
+static const char *const worker_mutations[WORKER_CONDITION_COUNT] = {
+    NULL,
+    "first-bit",
+    "last-bit",
+    "random-bits",
+};
+
+static size_t worker_condition_for_sample(const char *sample) {
+    for (size_t i = 0; i < WORKER_CONDITION_COUNT; ++i) {
+        if (strcmp(sample, worker_sample_names[i]) == 0) {
+            return i;
+        }
+    }
+    return WORKER_CONDITION_COUNT;
+}
+
+static void free_worker_buffers(
+    uint8_t *ciphertexts[WORKER_CONDITION_COUNT],
+    uint8_t *decapsulated_secrets,
+    uint8_t *encapsulated_secrets) {
+    for (size_t i = 0; i < WORKER_CONDITION_COUNT; ++i) {
+        free(ciphertexts[i]);
+    }
+    free(decapsulated_secrets);
+    free(encapsulated_secrets);
+}
+
+static int prepare_worker_batch(
+    uint8_t *public_key,
+    uint8_t *secret_key,
+    uint8_t *ciphertexts[WORKER_CONDITION_COUNT],
+    uint8_t *decapsulated_secrets,
+    uint8_t *encapsulated_secrets,
+    size_t batch_size) {
+    if (KEM_KEYPAIR(public_key, secret_key) != 0) {
+        fprintf(stderr, "mlkem-native worker keypair generation failed.\n");
+        return 0;
+    }
+    for (size_t i = 0; i < batch_size; ++i) {
+        uint8_t *valid_ciphertext =
+            ciphertexts[0] + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+        if (KEM_ENCAPSULATE(
+                valid_ciphertext,
+                encapsulated_secrets + i * KEM_CRYPTO_BYTES,
+                public_key) != 0) {
+            fprintf(stderr, "mlkem-native worker encapsulation failed.\n");
+            return 0;
+        }
+        result_sink ^= encapsulated_secrets[i * KEM_CRYPTO_BYTES];
+        for (size_t condition = 1;
+             condition < WORKER_CONDITION_COUNT;
+             ++condition) {
+            if (!mutate_ciphertext(
+                    ciphertexts[condition] +
+                        i * KEM_CRYPTO_CIPHERTEXTBYTES,
+                    valid_ciphertext,
+                    KEM_CRYPTO_CIPHERTEXTBYTES,
+                    worker_mutations[condition])) {
+                fprintf(stderr, "mlkem-native worker ciphertext mutation failed.\n");
+                return 0;
+            }
+        }
+    }
+
+    for (size_t condition = 0;
+         condition < WORKER_CONDITION_COUNT;
+         ++condition) {
+        const uint8_t *ciphertext = ciphertexts[condition];
+        if (KEM_DECAPSULATE(
+                decapsulated_secrets, ciphertext, secret_key) != 0) {
+            fprintf(stderr, "mlkem-native worker preparation decapsulation failed.\n");
+            return 0;
+        }
+        if (condition == 0 &&
+                memcmp(
+                    decapsulated_secrets,
+                    encapsulated_secrets,
+                    KEM_CRYPTO_BYTES) != 0) {
+            fprintf(stderr, "mlkem-native worker valid ciphertext check failed.\n");
+            return 0;
+        }
+        result_sink ^= decapsulated_secrets[0];
+    }
+    return 1;
+}
+
+int run_worker(size_t batch_size) {
+    uint8_t public_key[KEM_CRYPTO_PUBLICKEYBYTES];
+    uint8_t secret_key[KEM_CRYPTO_SECRETKEYBYTES];
+    uint8_t *ciphertexts[WORKER_CONDITION_COUNT] = {NULL, NULL, NULL, NULL};
+    uint8_t *decapsulated_secrets = NULL;
+    uint8_t *encapsulated_secrets = NULL;
     size_t ciphertexts_size;
     size_t secrets_size;
     int status = EXIT_FAILURE;
@@ -151,155 +330,73 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
         fprintf(stderr, "Failed to initialize the high-resolution timer.\n");
         return status;
     }
-
-    if (batches == 0 || batch_size == 0 ||
+    if (batch_size == 0 ||
             batch_size > SIZE_MAX / KEM_CRYPTO_CIPHERTEXTBYTES ||
-            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES ||
-            batches > SIZE_MAX / sizeof(*valid_results)) {
+            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES) {
         fprintf(stderr, "Experiment workload is out of range.\n");
-        goto cleanup;
+        return status;
     }
-
     ciphertexts_size = batch_size * KEM_CRYPTO_CIPHERTEXTBYTES;
     secrets_size = batch_size * KEM_CRYPTO_BYTES;
-    valid_ciphertexts = malloc(ciphertexts_size);
-    invalid_ciphertexts = malloc(ciphertexts_size);
+    for (size_t i = 0; i < WORKER_CONDITION_COUNT; ++i) {
+        ciphertexts[i] = malloc(ciphertexts_size);
+        if (ciphertexts[i] == NULL) {
+            fprintf(stderr, "Failed to allocate mlkem-native worker ciphertexts.\n");
+            goto cleanup;
+        }
+    }
     decapsulated_secrets = malloc(secrets_size);
-    valid_results = malloc(batches * sizeof(*valid_results));
-    invalid_results = malloc(batches * sizeof(*invalid_results));
-
-    if (valid_ciphertexts == NULL || invalid_ciphertexts == NULL ||
-            decapsulated_secrets == NULL || valid_results == NULL ||
-            invalid_results == NULL) {
-        fprintf(stderr, "Failed to allocate experiment buffers.\n");
+    encapsulated_secrets = malloc(secrets_size);
+    if (decapsulated_secrets == NULL || encapsulated_secrets == NULL) {
+        fprintf(stderr, "Failed to allocate mlkem-native worker secrets.\n");
         goto cleanup;
     }
-
-    if (!warmup(public_key, secret_key, mutation)) {
-        fprintf(stderr, "mlkem-native warmup operation failed.\n");
+    if (!prepare_worker_batch(
+            public_key,
+            secret_key,
+            ciphertexts,
+            decapsulated_secrets,
+            encapsulated_secrets,
+            batch_size)) {
         goto cleanup;
     }
+    puts("KEMAUDITER_WORKER_READY=1");
+    fflush(stdout);
 
-    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
-    for (size_t batch = 0; batch < batches; ++batch) {
-        if (debug_setting != NULL && debug_setting[0] == '1') {
-            printf("Timing batch %zu/%zu\n", batch + 1, batches);
-            fflush(stdout);
-        }
-
-        if (KEM_KEYPAIR(public_key, secret_key) != 0) {
-            fprintf(stderr,
-                    "mlkem-native keypair generation failed in batch %zu.\n",
-                    batch + 1);
-            goto cleanup;
-        }
-        if (KEM_KEYPAIR(invalid_public_key, invalid_secret_key) != 0) {
-            fprintf(stderr,
-                    "mlkem-native invalid-sample keypair generation failed in batch %zu.\n",
-                    batch + 1);
-            goto cleanup;
-        }
-
-        for (size_t i = 0; i < batch_size; ++i) {
-            uint8_t *valid_ciphertext =
-                valid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-            uint8_t *invalid_ciphertext =
-                invalid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-
-            if (KEM_ENCAPSULATE(
-                    valid_ciphertext,
-                    encapsulated_secret,
-                    public_key) != 0) {
-                fprintf(stderr,
-                        "mlkem-native encapsulation failed in batch %zu.\n",
-                        batch + 1);
+    {
+        char request[64];
+        while (fgets(request, sizeof(request), stdin) != NULL) {
+            size_t condition;
+            double timing;
+            request[strcspn(request, "\r\n")] = '\0';
+            condition = worker_condition_for_sample(request);
+            if (condition == WORKER_CONDITION_COUNT) {
+                fprintf(stderr, "Unsupported sample category: %s.\n", request);
                 goto cleanup;
             }
-
-            result_sink ^= encapsulated_secret[0];
-            if (KEM_ENCAPSULATE(
-                    invalid_candidate,
-                    encapsulated_secret,
-                    invalid_public_key) != 0) {
-                fprintf(stderr,
-                        "mlkem-native invalid-sample encapsulation failed in batch %zu.\n",
-                        batch + 1);
-                goto cleanup;
-            }
-            result_sink ^= encapsulated_secret[0];
-            if (!mutate_ciphertext(
-                    invalid_ciphertext,
-                    invalid_candidate,
-                    KEM_CRYPTO_CIPHERTEXTBYTES,
-                    mutation)) {
-                fprintf(stderr,
-                        "Failed to apply mutation method %s.\n", mutation);
-                goto cleanup;
-            }
-        }
-
-        uint8_t order;
-        if (randombytes(&order, sizeof(order)) != 0) {
-            fprintf(stderr, "Failed to randomize measurement order.\n");
-            goto cleanup;
-        }
-
-        if (order & 1) {
             if (!measure_sample(
                     secret_key,
-                    valid_ciphertexts,
+                    ciphertexts[condition],
                     decapsulated_secrets,
                     batch_size,
-                    &valid_results[batch]) ||
-                    !measure_sample(
-                        invalid_secret_key,
-                        invalid_ciphertexts,
-                        decapsulated_secrets,
-                        batch_size,
-                        &invalid_results[batch])) {
-                fprintf(stderr,
-                        "Timed mlkem-native decapsulation failed in batch "
-                        "%zu.\n",
-                        batch + 1);
-                goto cleanup;
-            }
-        } else {
-            if (!measure_sample(
-                    invalid_secret_key,
-                    invalid_ciphertexts,
-                    decapsulated_secrets,
-                    batch_size,
-                    &invalid_results[batch]) ||
-                    !measure_sample(
+                    &timing) ||
+                    !prepare_worker_batch(
+                        public_key,
                         secret_key,
-                        valid_ciphertexts,
+                        ciphertexts,
                         decapsulated_secrets,
-                        batch_size,
-                        &valid_results[batch])) {
-                fprintf(stderr,
-                        "Timed mlkem-native decapsulation failed in batch "
-                        "%zu.\n",
-                        batch + 1);
+                        encapsulated_secrets,
+                        batch_size)) {
                 goto cleanup;
             }
+            printf("KEMAUDITER_SAMPLE_RESULT=%.9f\n", timing);
+            fflush(stdout);
         }
     }
-
-    if (!export_results(
-            valid_results, invalid_results, batches, batch_size, mutation)) {
-        goto cleanup;
-    }
-
-    printf("Timing experiment completed!\n");
-    printf("Valid measurements: %zu\n", batches);
-    printf("Invalid measurements: %zu\n", batches);
-    status = EXIT_SUCCESS;
+    status = ferror(stdin) ? EXIT_FAILURE : EXIT_SUCCESS;
 
 cleanup:
-    free(valid_ciphertexts);
-    free(invalid_ciphertexts);
-    free(decapsulated_secrets);
-    free(valid_results);
-    free(invalid_results);
+    free_worker_buffers(
+        ciphertexts, decapsulated_secrets, encapsulated_secrets);
     return status;
 }

@@ -1,4 +1,4 @@
-"""Display CDF or KDE curves for valid and invalid timings in a results JSON."""
+"""Display empirical CDF or histogram curves for all timing samples in a results JSON."""
 
 import argparse
 import json
@@ -7,7 +7,15 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.stats import gaussian_kde
+from scipy.stats import ks_2samp
+
+
+SAMPLES = (
+    ("valid", "Valid"),
+    ("invalid-first-bit", "Invalid (first bit)"),
+    ("invalid-last-bit", "Invalid (last bit)"),
+    ("invalid-random-bits", "Invalid (random bits)"),
+)
 
 
 def _read_sample(results: object, sample_name: str) -> list[float]:
@@ -53,7 +61,7 @@ def main() -> int:
         "--plot",
         choices=("cdf", "pdf"),
         default="cdf",
-        help="plot an empirical CDF (default) or a KDE-based PDF",
+        help="plot empirical CDFs (default) or unsmoothed histogram PDFs",
     )
     parser.add_argument(
         "--output",
@@ -65,54 +73,57 @@ def main() -> int:
     try:
         with args.results_file.open("r", encoding="utf-8") as file:
             results = json.load(file)
-        valid = _trim_outliers(_read_sample(results, "valid"))
-        invalid = _trim_outliers(_read_sample(results, "invalid"))
+        samples = {
+            sample_name: _trim_outliers(_read_sample(results, sample_name))
+            for sample_name, _ in SAMPLES
+        }
     except (OSError, json.JSONDecodeError, ValueError) as error:
         parser.error(str(error))
 
+    ks_statistics = {
+        sample_name: ks_2samp(samples["valid"], samples[sample_name]).statistic
+        for sample_name, _ in SAMPLES
+        if sample_name != "valid"
+    }
+
+    def legend_label(sample_name: str, label: str) -> str:
+        if sample_name == "valid":
+            return label
+        return f"{label} (KS D={ks_statistics[sample_name]:.4f})"
+
     title = " ".join(
         str(value)
-        for value in (
-            results.get("library"),
-            results.get("algorithm"),
-            results.get("mutation"),
-        )
+        for value in (results.get("library"), results.get("algorithm"))
         if value is not None
     )
 
     figure, axis = plt.subplots()
     if args.plot == "cdf":
-        axis.ecdf(valid, label="Valid")
-        axis.ecdf(invalid, label="Invalid")
+        for sample_name, label in SAMPLES:
+            axis.ecdf(
+                samples[sample_name],
+                label=legend_label(sample_name, label),
+            )
         axis.set_ylabel("Cumulative probability")
         axis.set_ylim(0, 1)
     else:
-        for name, sample in (("Valid", valid), ("Invalid", invalid)):
-            if len(sample) < 2 or len(set(sample)) < 2:
-                parser.error(
-                    f"Cannot estimate the {name.lower()} PDF: at least two "
-                    "distinct timings are required after outlier trimming."
-                )
-
-        x_values = np.linspace(
-            min(min(valid), min(invalid)),
-            max(max(valid), max(invalid)),
-            512,
+        bin_edges = np.histogram_bin_edges(
+            np.concatenate([samples[sample_name] for sample_name, _ in SAMPLES]),
+            bins="auto",
         )
-        for name, sample in (("Valid", valid), ("Invalid", invalid)):
-            try:
-                density = gaussian_kde(sample)
-            except (ValueError, np.linalg.LinAlgError) as error:
-                parser.error(f"Cannot estimate the {name.lower()} PDF: {error}")
-            axis.plot(x_values, density(x_values), label=name)
+        for sample_name, label in SAMPLES:
+            axis.hist(
+                samples[sample_name],
+                bins=bin_edges,
+                density=True,
+                histtype="step",
+                label=legend_label(sample_name, label),
+            )
         axis.set_ylabel("Probability density")
         axis.set_ylim(bottom=0)
 
     axis.set_xlabel("Time per ciphertext (nanoseconds)")
-    axis.set_title(
-        f"{title or args.results_file.name} - {args.plot.upper()} "
-        "(trimmed 0.1% from each tail)"
-    )
+    axis.set_title(f"{title or args.results_file.name} - {args.plot.upper()}")
     axis.grid(True, alpha=0.3)
     axis.legend()
     figure.tight_layout()

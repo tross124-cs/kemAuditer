@@ -1,6 +1,8 @@
 package com.kemauditer;
 
 import java.io.IOException;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -41,19 +43,26 @@ public final class BouncyCastleHarness {
 
     private static void run(String[] args) throws Exception {
         String level = null;
-        String mutation = null;
-        int batches = 0;
+        String mutation = "first-bit";
+        String sample = null;
+        boolean worker = false;
+        int batches = 1;
         int batchSize = 0;
-        for (int i = 0; i < args.length; i += 2) {
-            if (i + 1 >= args.length) {
+        for (int i = 0; i < args.length; i++) {
+            if (!args[i].equals("--worker") && i + 1 >= args.length) {
                 throw new IllegalArgumentException("missing value for " + args[i]);
             }
             switch (args[i]) {
+                case "--worker" -> worker = true;
                 case "--level" -> level = args[i + 1];
                 case "--mutation" -> mutation = args[i + 1];
                 case "--batches" -> batches = Integer.parseInt(args[i + 1]);
                 case "--batch-size" -> batchSize = Integer.parseInt(args[i + 1]);
+                case "--sample" -> sample = args[i + 1];
                 default -> throw new IllegalArgumentException("unknown argument " + args[i]);
+            }
+            if (!args[i].equals("--worker")) {
+                i++;
             }
         }
         if (!contains(LEVELS, level)) {
@@ -62,15 +71,41 @@ public final class BouncyCastleHarness {
         if (!contains(MUTATIONS, mutation)) {
             throw new IllegalArgumentException("--mutation must be first-bit, last-bit, or random-bits");
         }
-        if (batches < 1 || batchSize < 1) {
-            throw new IllegalArgumentException("--batches and --batch-size must be positive");
+        if (batchSize < 1) {
+            throw new IllegalArgumentException("--batch-size must be positive");
+        }
+        if (worker && sample != null) {
+            throw new IllegalArgumentException("--worker cannot be combined with --sample");
+        }
+        if (!worker && sample == null) {
+            throw new IllegalArgumentException("provide --sample or --worker");
         }
 
         MLKEMParameters parameters = parametersFor(level);
         if (!"0".equals(System.getenv("KEMAUDITER_VERIFY_CORRECTNESS"))) {
+            if (batches < 1) {
+                throw new IllegalArgumentException("--batches must be positive for correctness");
+            }
             runCorrectness(parameters, mutation, batches, batchSize);
         }
-        runExperiment(parameters, level, mutation, batches, batchSize);
+        if (worker) {
+            BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
+            WorkerBatch prepared = prepareWorkerBatch(parameters, batchSize);
+            System.out.println("KEMAUDITER_WORKER_READY=1");
+            System.out.flush();
+            String nextSample;
+            while ((nextSample = input.readLine()) != null) {
+                List<byte[]> ciphertexts = prepared.ciphertexts(nextSample);
+                double timing = measureSample(prepared.keypair(), ciphertexts);
+                prepared = prepareWorkerBatch(parameters, batchSize);
+                System.out.printf(Locale.ROOT, "KEMAUDITER_SAMPLE_RESULT=%.9f%n",
+                        timing);
+                System.out.flush();
+            }
+        } else {
+            System.out.printf(Locale.ROOT, "KEMAUDITER_SAMPLE_RESULT=%.9f%n",
+                    runExperiment(parameters, sample, batchSize));
+        }
     }
 
     private static boolean contains(String[] values, String value) {
@@ -204,42 +239,46 @@ public final class BouncyCastleHarness {
         return (double) (System.nanoTime() - started) / ciphertexts.size();
     }
 
-    private static void runExperiment(
-            MLKEMParameters parameters, String level, String mutation, int batches, int batchSize)
-            throws IOException {
+    private static double runExperiment(
+            MLKEMParameters parameters, String sample, int batchSize) {
+        boolean valid = sample.equals("valid");
+        String mutation = switch (sample) {
+            case "valid", "invalid-first-bit" -> "first-bit";
+            case "invalid-last-bit" -> "last-bit";
+            case "invalid-random-bits" -> "random-bits";
+            default -> throw new IllegalArgumentException("unsupported sample category " + sample);
+        };
         warmup(parameters, mutation);
-        double[] validResults = new double[batches];
-        double[] invalidResults = new double[batches];
-        boolean debug = "1".equals(System.getenv("KEMAUDITER_DEBUG"));
-        for (int batch = 0; batch < batches; batch++) {
-            if (debug) {
-                System.out.printf("Timing batch %d/%d%n", batch + 1, batches);
-            }
-
-            Keypair validKeypair = generateKeypair(parameters);
-            Keypair invalidKeypair = generateKeypair(parameters);
-            List<byte[]> validCiphertexts = new ArrayList<>(batchSize);
-            List<byte[]> invalidCiphertexts = new ArrayList<>(batchSize);
-            for (int i = 0; i < batchSize; i++) {
-                Encapsulation validEncapsulation = encapsulate(validKeypair.publicKey());
-                Encapsulation invalidEncapsulation = encapsulate(invalidKeypair.publicKey());
-                validCiphertexts.add(validEncapsulation.ciphertext());
-                invalidCiphertexts.add(mutateCiphertext(invalidEncapsulation.ciphertext(), mutation));
-                resultSink ^= validEncapsulation.secret()[0] ^ invalidEncapsulation.secret()[0];
-            }
-            boolean invalidFirst = RANDOM.nextBoolean();
-            List<byte[]> first = invalidFirst ? invalidCiphertexts : validCiphertexts;
-            List<byte[]> second = invalidFirst ? validCiphertexts : invalidCiphertexts;
-            Keypair firstKeypair = invalidFirst ? invalidKeypair : validKeypair;
-            Keypair secondKeypair = invalidFirst ? validKeypair : invalidKeypair;
-            double firstResult = measureSample(firstKeypair, first);
-            double secondResult = measureSample(secondKeypair, second);
-            validResults[batch] = invalidFirst ? secondResult : firstResult;
-            invalidResults[batch] = invalidFirst ? firstResult : secondResult;
+        Keypair keypair = generateKeypair(parameters);
+        List<byte[]> ciphertexts = new ArrayList<>(batchSize);
+        for (int i = 0; i < batchSize; i++) {
+            Encapsulation encapsulation = encapsulate(keypair.publicKey());
+            byte[] ciphertext = valid
+                    ? encapsulation.ciphertext()
+                    : mutateCiphertext(encapsulation.ciphertext(), mutation);
+            ciphertexts.add(ciphertext);
+            resultSink ^= encapsulation.secret()[0];
         }
-        exportResults(level, mutation, batches, batchSize, validResults, invalidResults);
-        System.out.printf(
-                "Timing experiment completed: %d valid and %d invalid measurements.%n", batches, batches);
+        return measureSample(keypair, ciphertexts);
+    }
+
+    private static WorkerBatch prepareWorkerBatch(MLKEMParameters parameters, int batchSize) {
+        warmup(parameters, "first-bit");
+        Keypair keypair = generateKeypair(parameters);
+        List<byte[]> valid = new ArrayList<>(batchSize);
+        List<byte[]> invalidFirstBit = new ArrayList<>(batchSize);
+        List<byte[]> invalidLastBit = new ArrayList<>(batchSize);
+        List<byte[]> invalidRandomBits = new ArrayList<>(batchSize);
+        for (int i = 0; i < batchSize; i++) {
+            Encapsulation encapsulation = encapsulate(keypair.publicKey());
+            byte[] ciphertext = encapsulation.ciphertext();
+            valid.add(ciphertext);
+            invalidFirstBit.add(mutateCiphertext(ciphertext, "first-bit"));
+            invalidLastBit.add(mutateCiphertext(ciphertext, "last-bit"));
+            invalidRandomBits.add(mutateCiphertext(ciphertext, "random-bits"));
+            resultSink ^= encapsulation.secret()[0];
+        }
+        return new WorkerBatch(keypair, valid, invalidFirstBit, invalidLastBit, invalidRandomBits);
     }
 
     private static void exportResults(
@@ -292,4 +331,21 @@ public final class BouncyCastleHarness {
     private record Keypair(MLKEMPublicKeyParameters publicKey, MLKEMPrivateKeyParameters privateKey) {}
 
     private record Encapsulation(byte[] ciphertext, byte[] secret) {}
+
+    private record WorkerBatch(
+            Keypair keypair,
+            List<byte[]> valid,
+            List<byte[]> invalidFirstBit,
+            List<byte[]> invalidLastBit,
+            List<byte[]> invalidRandomBits) {
+        private List<byte[]> ciphertexts(String sample) {
+            return switch (sample) {
+                case "valid" -> valid;
+                case "invalid-first-bit" -> invalidFirstBit;
+                case "invalid-last-bit" -> invalidLastBit;
+                case "invalid-random-bits" -> invalidRandomBits;
+                default -> throw new IllegalArgumentException("unsupported sample category " + sample);
+            };
+        }
+    }
 }

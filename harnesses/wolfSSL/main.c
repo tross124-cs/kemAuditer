@@ -63,15 +63,21 @@ static void print_usage(const char *program) {
 /* Dispatch to correctness verification or the timing experiment. */
 int main(int argc, char *argv[]) {
     const char *mutation = DEFAULT_MUTATION;
+    const char *sample = NULL;
     size_t batches = N_BATCHES;
     size_t batch_size = CIPHERTEXTS_PER_BATCH;
     int run_correctness = 0;
+    int worker_mode = 0;
 
     for (int i = 1; i < argc; ++i) {
         if (strcmp(argv[i], "--correctness") == 0) {
             run_correctness = 1;
+        } else if (strcmp(argv[i], "--worker") == 0) {
+            worker_mode = 1;
         } else if (strcmp(argv[i], "--mutation") == 0 && i + 1 < argc) {
             mutation = argv[++i];
+        } else if (strcmp(argv[i], "--sample") == 0 && i + 1 < argc) {
+            sample = argv[++i];
         } else if (strcmp(argv[i], "--batches") == 0 && i + 1 < argc) {
             if (!parse_positive_size(argv[++i], &batches)) {
                 fprintf(stderr, "--batches must be a positive integer.\n");
@@ -102,7 +108,29 @@ int main(int argc, char *argv[]) {
     }
 
     if (run_correctness) {
+        if (worker_mode || sample != NULL) {
+            fprintf(stderr, "--correctness cannot be combined with sample mode.\n");
+            return EXIT_FAILURE;
+        }
         return verify_correctness(mutation, batches, batch_size);
     }
-    return run(mutation, batches, batch_size);
+    if (worker_mode) {
+        char line[64];
+        if (sample != NULL) {
+            fprintf(stderr, "--worker cannot be combined with --sample.\n");
+            return EXIT_FAILURE;
+        }
+        while (fgets(line, sizeof(line), stdin) != NULL) {
+            line[strcspn(line, "\r\n")] = '\0';
+            if (run_one_sample(line, batch_size) != EXIT_SUCCESS) {
+                return EXIT_FAILURE;
+            }
+        }
+        return ferror(stdin) ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
+    if (sample == NULL) {
+        print_usage(argv[0]);
+        return EXIT_FAILURE;
+    }
+    return run_one_sample(sample, batch_size);
 }

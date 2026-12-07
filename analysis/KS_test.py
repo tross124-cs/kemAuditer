@@ -1,4 +1,4 @@
-"""Run a two-sample Kolmogorov-Smirnov test on valid and invalid timings."""
+"""Run two-sample KS tests between valid timings and each invalid sample."""
 
 import argparse
 import json
@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 from typing import List, Union
 
-from scipy.stats import ks_2samp, ttest_ind
+from scipy.stats import ks_2samp
 
 
 def read_timings(results: object, sample_name: str) -> List[float]:
@@ -34,14 +34,31 @@ def read_timings(results: object, sample_name: str) -> List[float]:
     return timings
 
 
-def run_ks_test(results_file: Union[str, Path]) -> float:
-    """Load a harness JSON file and return the two-sided KS-test p-value."""
+def run_ks_test(results_file: Union[str, Path]) -> dict[str, float]:
+    """Return two-sided KS-test p-values for all invalid arrays in a result."""
     with Path(results_file).open("r", encoding="utf-8") as file:
         results = json.load(file)
 
     valid_timings = read_timings(results, "valid")
-    invalid_timings = read_timings(results, "invalid")
-    return float(ks_2samp(valid_timings, invalid_timings, alternative="two-sided").pvalue)
+    if not isinstance(results, dict):
+        raise ValueError("The results file must contain a JSON object.")
+    invalid_groups = [
+        key
+        for key in ("invalid-first-bit", "invalid-last-bit", "invalid-random-bits", "invalid")
+        if key in results
+    ]
+    if not invalid_groups:
+        raise ValueError("Result JSON must contain at least one invalid timing array.")
+    return {
+        group: float(
+            ks_2samp(
+                valid_timings,
+                read_timings(results, group),
+                alternative="two-sided",
+            ).pvalue
+        )
+        for group in invalid_groups
+    }
 
 
 def main() -> int:
@@ -50,7 +67,8 @@ def main() -> int:
     parser.add_argument("results_file", type=Path, help="path to a harness results JSON file")
     args = parser.parse_args()
 
-    print(run_ks_test(args.results_file))
+    for group, p_value in run_ks_test(args.results_file).items():
+        print(f"valid vs {group}: p-value={p_value}")
     return 0
 
 

@@ -10,12 +10,10 @@ HARNESS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(HARNESS_DIR.parent))
 
 from configuration import configure_runtime_environment, load_configuration
+from sample_results import SAMPLES, run_sample_command
 
 
 LEVELS = ("768", "1024")
-MUTATIONS = ("first-bit", "last-bit", "random-bits")
-
-
 def run_command(command: list[str]) -> int:
     try:
         return subprocess.run(command, cwd=HARNESS_DIR, check=False).returncode
@@ -27,9 +25,12 @@ def run_command(command: list[str]) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--level", choices=LEVELS, help="ML-KEM level (default: config.json)")
-    parser.add_argument("--mutation", choices=MUTATIONS, help="invalid-ciphertext mutation (default: config.json)")
-    parser.add_argument("--batches", type=int, help="number of batches (N)")
     parser.add_argument("--batch-size", type=int, help="ciphertexts per batch (B)")
+    parser.add_argument("--sample", choices=SAMPLES)
+    parser.add_argument("--result-file", type=Path)
+    parser.add_argument("--worker", action="store_true")
+    parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--skip-build", action="store_true")
     args = parser.parse_args()
 
     try:
@@ -41,37 +42,66 @@ def main() -> int:
     level = args.level or defaults.level
     if level not in LEVELS:
         parser.error("Go crypto/mlkem supports ML-KEM-768 and ML-KEM-1024 only; select one with --level or config.json")
-    mutation = args.mutation or defaults.mutation
-    batches = args.batches if args.batches is not None else defaults.batches
     batch_size = args.batch_size if args.batch_size is not None else defaults.batch_size
-    if batches < 1 or batch_size < 1:
-        parser.error("--batches and --batch-size must be positive")
+    if batch_size < 1:
+        parser.error("--batch-size must be positive")
+    if args.worker and args.sample is not None:
+        parser.error("--worker cannot be combined with --sample")
+    if args.build_only and (args.worker or args.sample is not None):
+        parser.error("--build-only cannot be combined with sample mode")
 
     build_dir = HARNESS_DIR / "build"
     executable = build_dir / ("kem-auditer-stdlib.exe" if sys.platform == "win32" else "kem-auditer-stdlib")
     build_dir.mkdir(exist_ok=True)
-    build_result = run_command(["go", "build", "-o", str(executable), "."])
-    if build_result:
-        return build_result
+    if not args.skip_build:
+        build_result = run_command(["go", "build", "-o", str(executable), "."])
+        if build_result:
+            return build_result
+    if args.build_only:
+        return 0
 
-    shared_arguments = [
+    correctness_arguments = [
         "--level",
         level,
         "--mutation",
-        mutation,
+        "first-bit",
         "--batches",
-        str(batches),
+        "1",
         "--batch-size",
         str(batch_size),
     ]
     if defaults.verify_correctness:
         correctness_result = run_command(
-            [str(executable), *shared_arguments, "--correctness"]
+            [str(executable), *correctness_arguments, "--correctness"]
         )
         if correctness_result:
             return correctness_result
 
-    return run_command([str(executable), *shared_arguments])
+    if args.worker:
+        return run_command(
+            [
+                str(executable),
+                "--level",
+                level,
+                "--batch-size",
+                str(batch_size),
+                "--worker",
+            ]
+        )
+    if args.sample is None:
+        parser.error("provide --sample or --worker")
+    command = [
+        str(executable),
+        "--level",
+        level,
+        "--batch-size",
+        str(batch_size),
+        "--sample",
+        args.sample,
+    ]
+    if args.result_file is not None:
+        return run_sample_command(command, HARNESS_DIR, args.result_file, args.sample)
+    return run_command(command)
 
 
 if __name__ == "__main__":

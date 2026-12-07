@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #ifdef _WIN32
@@ -153,176 +154,54 @@ static int measure_sample(
     return 1;
 }
 
-/* Generate independent keypairs and ciphertext sets, then time in random order. */
-static int measure_batch(
-    WC_RNG *rng,
-    const char *mutation,
-    size_t batch_number,
-    size_t batch_size,
-    uint8_t *valid_ciphertexts,
-    uint8_t *invalid_ciphertexts,
-    uint8_t *decapsulated_secrets,
-    double *valid_result,
-    double *invalid_result) {
-    MlKemKey valid_key = {0};
-    MlKemKey invalid_key = {0};
-    uint8_t invalid_candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
-    uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
-    uint8_t order;
-    int valid_key_initialized = 0;
-    int invalid_key_initialized = 0;
-    int success = 0;
-
-    if (!kem_key_init(&valid_key)) {
-        fprintf(stderr,
-                "wolfSSL ML-KEM valid-sample key initialization failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
+static const char *mutation_for_sample(const char *sample) {
+    if (strcmp(sample, "invalid-first-bit") == 0) {
+        return "first-bit";
     }
-    valid_key_initialized = 1;
-    if (!kem_key_init(&invalid_key)) {
-        fprintf(stderr,
-                "wolfSSL ML-KEM invalid-sample key initialization failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
+    if (strcmp(sample, "invalid-last-bit") == 0) {
+        return "last-bit";
     }
-    invalid_key_initialized = 1;
-
-    if (!kem_key_generate(&valid_key, rng)) {
-        fprintf(stderr,
-                "wolfSSL ML-KEM valid-sample key generation failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
+    if (strcmp(sample, "invalid-random-bits") == 0) {
+        return "random-bits";
     }
-    if (!kem_key_generate(&invalid_key, rng)) {
-        fprintf(stderr,
-                "wolfSSL ML-KEM invalid-sample key generation failed in batch %zu.\n",
-                batch_number);
-        goto cleanup;
-    }
-
-    for (size_t i = 0; i < batch_size; ++i) {
-        uint8_t *valid_ciphertext =
-            valid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-        uint8_t *invalid_ciphertext =
-            invalid_ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
-
-        if (!kem_encapsulate(
-                &valid_key, valid_ciphertext, encapsulated_secret, rng)) {
-            fprintf(stderr,
-                    "wolfSSL ML-KEM valid-sample encapsulation failed in batch %zu.\n",
-                    batch_number);
-            goto cleanup;
-        }
-        result_sink ^= encapsulated_secret[0];
-
-        if (!kem_encapsulate(
-                &invalid_key, invalid_candidate, encapsulated_secret, rng)) {
-            fprintf(stderr,
-                    "wolfSSL ML-KEM invalid-sample encapsulation failed in batch %zu.\n",
-                    batch_number);
-            goto cleanup;
-        }
-        result_sink ^= encapsulated_secret[0];
-        if (!mutate_ciphertext(
-                invalid_ciphertext,
-                invalid_candidate,
-                KEM_CRYPTO_CIPHERTEXTBYTES,
-                mutation)) {
-            fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
-            goto cleanup;
-        }
-    }
-
-    if (randombytes(&order, sizeof(order)) != 0) {
-        fprintf(stderr, "Failed to randomize sample order.\n");
-        goto cleanup;
-    }
-
-    if ((order & 1) != 0) {
-        success =
-            measure_sample(
-                &valid_key,
-                valid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                valid_result) &&
-            measure_sample(
-                &invalid_key,
-                invalid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                invalid_result);
-    }
-    else {
-        success =
-            measure_sample(
-                &invalid_key,
-                invalid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                invalid_result) &&
-            measure_sample(
-                &valid_key,
-                valid_ciphertexts,
-                decapsulated_secrets,
-                batch_size,
-                valid_result);
-    }
-
-    if (!success) {
-        fprintf(stderr,
-                "Timed wolfSSL ML-KEM decapsulation failed in batch %zu.\n",
-                batch_number);
-    }
-
-cleanup:
-    if (invalid_key_initialized && !kem_key_free(&invalid_key)) {
-        fprintf(stderr, "Failed to free the wolfSSL ML-KEM invalid-sample batch key.\n");
-        success = 0;
-    }
-    if (valid_key_initialized && !kem_key_free(&valid_key)) {
-        fprintf(stderr, "Failed to free the wolfSSL ML-KEM valid-sample batch key.\n");
-        success = 0;
-    }
-    return success;
+    return NULL;
 }
 
-/* Warm up wolfSSL, time both ciphertext classes per batch, and export samples. */
-int run(const char *mutation, size_t batches, size_t batch_size) {
+int run_one_sample(const char *sample, size_t batch_size) {
+    const char *mutation = mutation_for_sample(sample);
     WC_RNG rng = {0};
-    uint8_t *valid_ciphertexts = NULL;
-    uint8_t *invalid_ciphertexts = NULL;
+    MlKemKey key = {0};
+    uint8_t *ciphertexts = NULL;
     uint8_t *decapsulated_secrets = NULL;
-    double *valid_results = NULL;
-    double *invalid_results = NULL;
+    uint8_t candidate[KEM_CRYPTO_CIPHERTEXTBYTES];
+    uint8_t encapsulated_secret[KEM_CRYPTO_BYTES];
+    double timing;
     size_t ciphertexts_size;
     size_t secrets_size;
     int rng_initialized = 0;
+    int key_initialized = 0;
     int status = EXIT_FAILURE;
 
+    if (strcmp(sample, "valid") != 0 && mutation == NULL) {
+        fprintf(stderr, "Unsupported sample category: %s.\n", sample);
+        return status;
+    }
     if (!timer_initialize()) {
         fprintf(stderr, "Failed to initialize the high-resolution timer.\n");
         return status;
     }
-    if (batches == 0 || batch_size == 0 ||
+    if (batch_size == 0 ||
             batch_size > SIZE_MAX / KEM_CRYPTO_CIPHERTEXTBYTES ||
-            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES ||
-            batches > SIZE_MAX / sizeof(*valid_results)) {
+            batch_size > SIZE_MAX / KEM_CRYPTO_BYTES) {
         fprintf(stderr, "Experiment workload is out of range.\n");
-        goto cleanup;
+        return status;
     }
 
     ciphertexts_size = batch_size * KEM_CRYPTO_CIPHERTEXTBYTES;
     secrets_size = batch_size * KEM_CRYPTO_BYTES;
-    valid_ciphertexts = malloc(ciphertexts_size);
-    invalid_ciphertexts = malloc(ciphertexts_size);
+    ciphertexts = malloc(ciphertexts_size);
     decapsulated_secrets = malloc(secrets_size);
-    valid_results = malloc(batches * sizeof(*valid_results));
-    invalid_results = malloc(batches * sizeof(*invalid_results));
-    if (valid_ciphertexts == NULL || invalid_ciphertexts == NULL ||
-            decapsulated_secrets == NULL || valid_results == NULL ||
-            invalid_results == NULL) {
+    if (ciphertexts == NULL || decapsulated_secrets == NULL) {
         fprintf(stderr, "Failed to allocate experiment buffers.\n");
         goto cleanup;
     }
@@ -333,50 +212,51 @@ int run(const char *mutation, size_t batches, size_t batch_size) {
     }
     rng_initialized = 1;
 
-    if (!warmup(&rng, mutation)) {
+    if (!warmup(&rng, mutation == NULL ? "first-bit" : mutation)) {
         goto cleanup;
     }
-
-    const char *debug_setting = getenv("KEMAUDITER_DEBUG");
-    for (size_t batch = 0; batch < batches; ++batch) {
-        if (debug_setting != NULL && debug_setting[0] == '1') {
-            printf("Timing batch %zu/%zu\n", batch + 1, batches);
-            fflush(stdout);
+    if (!kem_key_init(&key)) {
+        fprintf(stderr, "wolfSSL ML-KEM sample key initialization failed.\n");
+        goto cleanup;
+    }
+    key_initialized = 1;
+    if (!kem_key_generate(&key, &rng)) {
+        fprintf(stderr, "wolfSSL ML-KEM sample key generation failed.\n");
+        goto cleanup;
+    }
+    for (size_t i = 0; i < batch_size; ++i) {
+        uint8_t *ciphertext = ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
+        if (!kem_encapsulate(&key, candidate, encapsulated_secret, &rng)) {
+            fprintf(stderr, "wolfSSL ML-KEM sample encapsulation failed.\n");
+            goto cleanup;
         }
-
-        if (!measure_batch(
-                &rng,
-                mutation,
-                batch + 1,
-                batch_size,
-                valid_ciphertexts,
-                invalid_ciphertexts,
-                decapsulated_secrets,
-                &valid_results[batch],
-                &invalid_results[batch])) {
+        result_sink ^= encapsulated_secret[0];
+        if (mutation == NULL) {
+            memcpy(ciphertext, candidate, KEM_CRYPTO_CIPHERTEXTBYTES);
+        } else if (!mutate_ciphertext(
+                       ciphertext, candidate, KEM_CRYPTO_CIPHERTEXTBYTES, mutation)) {
+            fprintf(stderr, "Failed to apply mutation method %s.\n", mutation);
             goto cleanup;
         }
     }
-
-    if (!export_results(
-            valid_results, invalid_results, batches, batch_size, mutation)) {
+    if (!measure_sample(&key, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+        fprintf(stderr, "Timed wolfSSL ML-KEM decapsulation failed.\n");
         goto cleanup;
     }
-
-    printf("Timing experiment completed!\n");
-    printf("Valid measurements: %zu\n", batches);
-    printf("Invalid measurements: %zu\n", batches);
+    printf("KEMAUDITER_SAMPLE_RESULT=%.9f\n", timing);
+    fflush(stdout);
     status = EXIT_SUCCESS;
 
 cleanup:
+    if (key_initialized && !kem_key_free(&key)) {
+        fprintf(stderr, "Failed to free the wolfSSL ML-KEM sample key.\n");
+        status = EXIT_FAILURE;
+    }
     if (rng_initialized && wc_FreeRng(&rng) != 0) {
         fprintf(stderr, "Failed to free the wolfSSL random generator.\n");
         status = EXIT_FAILURE;
     }
-    free(valid_ciphertexts);
-    free(invalid_ciphertexts);
+    free(ciphertexts);
     free(decapsulated_secrets);
-    free(valid_results);
-    free(invalid_results);
     return status;
 }

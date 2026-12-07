@@ -1,9 +1,7 @@
 package main
 
 import (
-	"crypto/rand"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/cloudflare/circl/kem"
@@ -11,6 +9,11 @@ import (
 
 // resultSink keeps decapsulation outputs observable to the compiler.
 var resultSink byte
+
+type preparedSample struct {
+	keypair     *kemKeypair
+	ciphertexts [][]byte
+}
 
 // warmup exercises valid and mutated decapsulation before collecting timings.
 func warmup(scheme kem.Scheme, mutation string) error {
@@ -51,85 +54,80 @@ func measureSample(keypair *kemKeypair, ciphertexts [][]byte) (float64, error) {
 	return float64(time.Since(started).Nanoseconds()) / float64(len(ciphertexts)), nil
 }
 
-// runExperiment measures valid and invalid samples in randomized order per batch.
-func runExperiment(
+// runExperiment creates and times one selected sample batch.
+func runOneSample(
 	scheme kem.Scheme,
-	level, mutation string,
-	batches, batchSize int,
-) error {
-	if batches < 1 || batchSize < 1 {
-		return fmt.Errorf("batches and batch-size must be positive")
+	sample string,
+	batchSize int,
+) (float64, error) {
+	prepared, err := prepareSample(scheme, sample, batchSize)
+	if err != nil {
+		return 0, err
 	}
-	if err := warmup(scheme, mutation); err != nil {
-		return err
+	return measureSample(prepared.keypair, prepared.ciphertexts)
+}
+
+func prepareSample(
+	scheme kem.Scheme,
+	sample string,
+	batchSize int,
+) (*preparedSample, error) {
+	mutation, valid, err := mutationForSample(sample)
+	if err != nil {
+		return nil, err
 	}
-
-	validResults := make([]float64, batches)
-	invalidResults := make([]float64, batches)
-	debug := os.Getenv("KEMAUDITER_DEBUG") == "1"
-	for batch := 0; batch < batches; batch++ {
-		if debug {
-			fmt.Printf("Timing batch %d/%d\n", batch+1, batches)
-		}
-
-		validKeypair, err := generateKeypair(scheme)
+	warmupMutation := mutation
+	if valid {
+		warmupMutation = "first-bit"
+	}
+	if err := warmup(scheme, warmupMutation); err != nil {
+		return nil, err
+	}
+	keypair, err := generateKeypair(scheme)
+	if err != nil {
+		return nil, fmt.Errorf("sample keypair generation: %w", err)
+	}
+	ciphertexts := make([][]byte, batchSize)
+	for i := range ciphertexts {
+		ciphertext, sharedKey, err := keypair.encapsulate()
 		if err != nil {
-			return fmt.Errorf("valid sample keypair for batch %d: %w", batch+1, err)
+			return nil, fmt.Errorf("encapsulate sample ciphertext %d: %w", i+1, err)
 		}
-		invalidKeypair, err := generateKeypair(scheme)
-		if err != nil {
-			return fmt.Errorf("invalid sample keypair for batch %d: %w", batch+1, err)
-		}
-
-		validCiphertexts := make([][]byte, batchSize)
-		invalidCiphertexts := make([][]byte, batchSize)
-		for i := 0; i < batchSize; i++ {
-			validCiphertext, validSharedKey, err := validKeypair.encapsulate()
+		if !valid {
+			ciphertext, err = mutateCiphertext(ciphertext, mutation)
 			if err != nil {
-				return fmt.Errorf("encapsulate valid batch %d ciphertext %d: %w", batch+1, i+1, err)
+				return nil, fmt.Errorf("mutate sample ciphertext %d: %w", i+1, err)
 			}
-			invalidCandidate, invalidSharedKey, err := invalidKeypair.encapsulate()
-			if err != nil {
-				return fmt.Errorf("encapsulate invalid batch %d ciphertext %d: %w", batch+1, i+1, err)
-			}
-			invalidCiphertext, err := mutateCiphertext(invalidCandidate, mutation)
-			if err != nil {
-				return fmt.Errorf("mutate experiment batch %d ciphertext %d: %w", batch+1, i+1, err)
-			}
-			validCiphertexts[i] = validCiphertext
-			invalidCiphertexts[i] = invalidCiphertext
-			resultSink ^= validSharedKey[0] ^ invalidSharedKey[0]
 		}
-
-		var order [1]byte
-		if _, err := rand.Read(order[:]); err != nil {
-			return fmt.Errorf("randomize sample order for batch %d: %w", batch+1, err)
-		}
-		first, second := validCiphertexts, invalidCiphertexts
-		firstResult, secondResult := &validResults[batch], &invalidResults[batch]
-		if order[0]&1 == 0 {
-			first, second = invalidCiphertexts, validCiphertexts
-			firstResult, secondResult = &invalidResults[batch], &validResults[batch]
-		}
-
-		firstKeypair := validKeypair
-		secondKeypair := invalidKeypair
-		if order[0]&1 == 0 {
-			firstKeypair, secondKeypair = invalidKeypair, validKeypair
-		}
-		*firstResult, err = measureSample(firstKeypair, first)
-		if err != nil {
-			return fmt.Errorf("time first sample in batch %d: %w", batch+1, err)
-		}
-		*secondResult, err = measureSample(secondKeypair, second)
-		if err != nil {
-			return fmt.Errorf("time second sample in batch %d: %w", batch+1, err)
-		}
+		ciphertexts[i] = ciphertext
+		resultSink ^= sharedKey[0]
 	}
+	return &preparedSample{keypair: keypair, ciphertexts: ciphertexts}, nil
+}
 
-	if err := exportResults(level, mutation, batches, batchSize, validResults, invalidResults); err != nil {
-		return err
+func prepareWorkerSamples(scheme kem.Scheme, batchSize int) (map[string]*preparedSample, error) {
+	samples := make(map[string]*preparedSample, 4)
+	for _, name := range []string{"valid", "invalid-first-bit", "invalid-last-bit", "invalid-random-bits"} {
+		prepared, err := prepareSample(scheme, name, batchSize)
+		if err != nil {
+			return nil, err
+		}
+		samples[name] = prepared
 	}
-	fmt.Printf("Timing experiment completed: %d valid and %d invalid measurements.\n", batches, batches)
-	return nil
+	return samples, nil
+}
+
+func mutationForSample(sample string) (string, bool, error) {
+	switch sample {
+	case "valid":
+		return "", true, nil
+	case "invalid-first-bit":
+		return "first-bit", false, nil
+	case "invalid-last-bit":
+		return "last-bit", false, nil
+	case "invalid-random-bits":
+		return "random-bits", false, nil
+	default:
+		return "", false, fmt.Errorf("unsupported sample category %q", sample)
+	}
 }

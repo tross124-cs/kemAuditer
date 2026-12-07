@@ -37,10 +37,12 @@ constexpr std::string_view LIBRARY_FILENAME = "itzmeanjan-ml-kem";
 
 struct Options {
   std::string level;
-  std::string mutation;
+  std::string mutation = "first-bit";
+  std::string sample;
   std::size_t batches = 0;
   std::size_t batch_size = 0;
   bool correctness_only = false;
+  bool worker_mode = false;
 };
 
 struct MlKem512 {
@@ -323,6 +325,36 @@ void warmup(std::string_view mutation) {
   result_sink = static_cast<std::uint8_t>(result_sink ^ accepted[0] ^ rejected[0] ^ encapsulation.secret[0]);
 }
 
+std::size_t sample_index(const std::string& sample) {
+  if (sample == "valid") return 0;
+  if (sample == "invalid-first-bit") return 1;
+  if (sample == "invalid-last-bit") return 2;
+  if (sample == "invalid-random-bits") return 3;
+  throw std::invalid_argument("unsupported sample category: " + sample);
+}
+
+template<typename Scheme>
+struct PreparedBatch {
+  Keypair<Scheme> keypair;
+  std::array<std::vector<typename Scheme::Ciphertext>, 4> ciphertexts;
+};
+
+template<typename Scheme>
+PreparedBatch<Scheme> prepare_worker_batch(std::size_t batch_size) {
+  warmup<Scheme>("first-bit");
+  PreparedBatch<Scheme> prepared;
+  prepared.keypair = generate_keypair<Scheme>();
+  for (std::size_t i = 0; i < batch_size; ++i) {
+    const auto encapsulation = encapsulate<Scheme>(prepared.keypair.public_key);
+    prepared.ciphertexts[0].push_back(encapsulation.ciphertext);
+    prepared.ciphertexts[1].push_back(mutate_ciphertext<Scheme>(encapsulation.ciphertext, "first-bit"));
+    prepared.ciphertexts[2].push_back(mutate_ciphertext<Scheme>(encapsulation.ciphertext, "last-bit"));
+    prepared.ciphertexts[3].push_back(mutate_ciphertext<Scheme>(encapsulation.ciphertext, "random-bits"));
+    result_sink = static_cast<std::uint8_t>(result_sink ^ encapsulation.secret[0]);
+  }
+  return prepared;
+}
+
 template<typename Scheme>
 void write_results(
   const Options& options,
@@ -368,45 +400,33 @@ void write_results(
   std::cout << "Results saved to " << path.string() << '\n';
 }
 
+const std::string* mutation_for_sample(const std::string& sample) {
+  static const std::string first_bit = "first-bit";
+  static const std::string last_bit = "last-bit";
+  static const std::string random_bits = "random-bits";
+  if (sample == "invalid-first-bit") return &first_bit;
+  if (sample == "invalid-last-bit") return &last_bit;
+  if (sample == "invalid-random-bits") return &random_bits;
+  return nullptr;
+}
+
 template<typename Scheme>
-void run_experiment(const Options& options) {
-  warmup<Scheme>(options.mutation);
-  std::vector<double> valid_results(options.batches);
-  std::vector<double> invalid_results(options.batches);
-  const char* debug_setting = std::getenv("KEMAUDITER_DEBUG");
-
-  for (std::size_t batch = 0; batch < options.batches; ++batch) {
-    if (debug_setting != nullptr && debug_setting[0] == '1') {
-      std::cout << "Timing batch " << batch + 1 << "/" << options.batches << std::endl;
-    }
-
-    auto valid_keypair = generate_keypair<Scheme>();
-    auto invalid_keypair = generate_keypair<Scheme>();
-    std::vector<typename Scheme::Ciphertext> valid(options.batch_size);
-    std::vector<typename Scheme::Ciphertext> invalid(options.batch_size);
-    for (std::size_t i = 0; i < options.batch_size; ++i) {
-      auto valid_encapsulation = encapsulate<Scheme>(valid_keypair.public_key);
-      auto invalid_encapsulation = encapsulate<Scheme>(invalid_keypair.public_key);
-      valid[i] = valid_encapsulation.ciphertext;
-      invalid[i] = mutate_ciphertext<Scheme>(invalid_encapsulation.ciphertext, options.mutation);
-      result_sink = static_cast<std::uint8_t>(
-        result_sink ^ valid_encapsulation.secret[0] ^ invalid_encapsulation.secret[0]);
-    }
-
-    std::array<std::uint8_t, 1> sample_order{};
-    random_bytes(sample_order);
-    if ((sample_order[0] & 1U) != 0) {
-      valid_results[batch] = measure_sample<Scheme>(valid_keypair.secret_key, valid);
-      invalid_results[batch] = measure_sample<Scheme>(invalid_keypair.secret_key, invalid);
-    } else {
-      invalid_results[batch] = measure_sample<Scheme>(invalid_keypair.secret_key, invalid);
-      valid_results[batch] = measure_sample<Scheme>(valid_keypair.secret_key, valid);
-    }
+double run_one_sample(const Options& options, const std::string& sample) {
+  const std::string* mutation = mutation_for_sample(sample);
+  if (sample != "valid" && mutation == nullptr) {
+    throw std::invalid_argument("unsupported sample category: " + sample);
   }
-
-  write_results<Scheme>(options, valid_results, invalid_results);
-  std::cout << "Timing experiment completed: " << options.batches << " valid and "
-            << options.batches << " invalid measurements.\n";
+  warmup<Scheme>(mutation == nullptr ? "first-bit" : *mutation);
+  auto keypair = generate_keypair<Scheme>();
+  std::vector<typename Scheme::Ciphertext> ciphertexts(options.batch_size);
+  for (auto& ciphertext : ciphertexts) {
+    const auto encapsulation = encapsulate<Scheme>(keypair.public_key);
+    ciphertext = mutation == nullptr
+      ? encapsulation.ciphertext
+      : mutate_ciphertext<Scheme>(encapsulation.ciphertext, *mutation);
+    result_sink = static_cast<std::uint8_t>(result_sink ^ encapsulation.secret[0]);
+  }
+  return measure_sample<Scheme>(keypair.secret_key, ciphertexts);
 }
 
 std::size_t parse_positive_size(std::string_view value, std::string_view name) {
@@ -424,7 +444,10 @@ Options parse_options(int argc, char* argv[]) {
     const std::string_view argument(argv[i]);
     if (argument == "--correctness") {
       options.correctness_only = true;
+    } else if (argument == "--worker") {
+      options.worker_mode = true;
     } else if ((argument == "--level" || argument == "--mutation" ||
+                argument == "--sample" ||
                 argument == "--batches" || argument == "--batch-size") &&
                i + 1 < argc) {
       const std::string_view value(argv[++i]);
@@ -432,6 +455,8 @@ Options parse_options(int argc, char* argv[]) {
         options.level = value;
       } else if (argument == "--mutation") {
         options.mutation = value;
+      } else if (argument == "--sample") {
+        options.sample = value;
       } else if (argument == "--batches") {
         options.batches = parse_positive_size(value, argument);
       } else {
@@ -448,8 +473,20 @@ Options parse_options(int argc, char* argv[]) {
   if (!mutation_is_supported(options.mutation)) {
     throw std::invalid_argument("--mutation must be first-bit, last-bit, or random-bits");
   }
-  if (options.batches == 0 || options.batch_size == 0) {
-    throw std::invalid_argument("--batches and --batch-size must be positive");
+  if (options.batch_size == 0) {
+    throw std::invalid_argument("--batch-size must be positive");
+  }
+  if (options.correctness_only && (options.worker_mode || !options.sample.empty())) {
+    throw std::invalid_argument("--correctness cannot be combined with sample mode");
+  }
+  if (options.worker_mode && !options.sample.empty()) {
+    throw std::invalid_argument("--worker cannot be combined with --sample");
+  }
+  if (!options.correctness_only && !options.worker_mode && options.sample.empty()) {
+    throw std::invalid_argument("provide --sample or --worker");
+  }
+  if (options.correctness_only && options.batches == 0) {
+    throw std::invalid_argument("--batches must be positive for correctness mode");
   }
   return options;
 }
@@ -458,8 +495,22 @@ template<typename Scheme>
 void execute(const Options& options) {
   if (options.correctness_only) {
     run_correctness<Scheme>(options);
+  } else if (options.worker_mode) {
+    auto prepared = prepare_worker_batch<Scheme>(options.batch_size);
+    std::cout << "KEMAUDITER_WORKER_READY=1" << std::endl;
+    std::string sample;
+    while (std::getline(std::cin, sample)) {
+      const auto requested_index = sample_index(sample);
+      const double timing = measure_sample<Scheme>(
+        prepared.keypair.secret_key, prepared.ciphertexts[requested_index]);
+      prepared = prepare_worker_batch<Scheme>(options.batch_size);
+      std::cout << "KEMAUDITER_SAMPLE_RESULT=" << std::fixed << std::setprecision(9)
+                << timing << std::endl;
+    }
   } else {
-    run_experiment<Scheme>(options);
+    const double timing = run_one_sample<Scheme>(options, options.sample);
+    std::cout << "KEMAUDITER_SAMPLE_RESULT=" << std::fixed << std::setprecision(9)
+              << timing << std::endl;
   }
 }
 

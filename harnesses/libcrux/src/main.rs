@@ -5,13 +5,13 @@
 //   --batches 100 --batch-size 100
 mod correctness;
 mod experiment;
-mod export;
 mod kem;
 mod mutation;
 mod parameter_set;
 
 use mutation::MutationMethod;
 use parameter_set::ParameterSet;
+use std::io::{self, BufRead, Write};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -29,6 +29,8 @@ fn main() -> ExitCode {
         .parse::<usize>()
         .expect("build configuration contains invalid batch_size");
     let mut run_correctness = false;
+    let mut worker_mode = false;
+    let mut sample = None;
     let mut args = std::env::args().skip(1);
 
     while let Some(arg) = args.next() {
@@ -88,6 +90,14 @@ fn main() -> ExitCode {
                 batch_size = parsed_batch_size;
             }
             "--correctness" => run_correctness = true,
+            "--worker" => worker_mode = true,
+            "--sample" => {
+                let Some(value) = args.next() else {
+                    eprintln!("--sample requires a sample category.");
+                    return ExitCode::from(2);
+                };
+                sample = Some(value);
+            }
             "--help" | "-h" => {
                 println!(
                     "Usage: libcrux-test [--level 512|768|1024] [--mutation first-bit|last-bit|random-bits] [--batches N] [--batch-size B] [--correctness]"
@@ -111,6 +121,15 @@ fn main() -> ExitCode {
         }
     }
 
+    if run_correctness && (worker_mode || sample.is_some()) {
+        eprintln!("--correctness cannot be combined with sample mode.");
+        return ExitCode::from(2);
+    }
+    if worker_mode && sample.is_some() {
+        eprintln!("--worker cannot be combined with --sample.");
+        return ExitCode::from(2);
+    }
+
     if run_correctness {
         match correctness::run(parameter_set, mutation, batches, batch_size) {
             Ok(true) => ExitCode::SUCCESS,
@@ -120,13 +139,61 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
-    } else {
-        match experiment::run(parameter_set, mutation, batches, batch_size) {
-            Ok(()) => ExitCode::SUCCESS,
+    } else if worker_mode {
+        let mut prepared = match experiment::prepare_samples(parameter_set, batch_size) {
+            Ok(prepared) => prepared,
             Err(error) => {
-                eprintln!("Timing experiment failed: {error}");
+                eprintln!("Could not prepare worker samples: {error}");
+                return ExitCode::FAILURE;
+            }
+        };
+        println!("KEMAUDITER_WORKER_READY=1");
+        if let Err(error) = io::stdout().flush() {
+            eprintln!("Could not flush worker-ready signal: {error}");
+            return ExitCode::FAILURE;
+        }
+        for line in io::stdin().lock().lines() {
+            let sample = match line {
+                Ok(sample) => sample,
+                Err(error) => {
+                    eprintln!("Could not read sample request: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let timing = match experiment::measure_prepared_sample(&prepared, &sample) {
+                Ok(timing) => timing,
+                Err(error) => {
+                    eprintln!("Timing sample failed: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            prepared = match experiment::prepare_samples(parameter_set, batch_size) {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    eprintln!("Could not prepare next worker samples: {error}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            println!("KEMAUDITER_SAMPLE_RESULT={timing:.9}");
+            if let Err(error) = io::stdout().flush() {
+                eprintln!("Could not flush sample result: {error}");
+                return ExitCode::FAILURE;
+            }
+        }
+        ExitCode::SUCCESS
+    } else if let Some(sample) = sample {
+        match experiment::run_one_sample(parameter_set, &sample, batch_size) {
+            Ok(timing) => {
+                println!("KEMAUDITER_SAMPLE_RESULT={timing:.9}");
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                eprintln!("Timing sample failed: {error}");
                 ExitCode::FAILURE
             }
         }
+    } else {
+        eprintln!("Provide --sample or --worker.");
+        ExitCode::from(2)
     }
 }
