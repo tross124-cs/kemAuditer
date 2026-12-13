@@ -3,7 +3,7 @@ Libcrux harness entry point.
 
 Build/run: From this directory, run
 `python main.py --level 512 --mutation random-bits --batches 100 --batch-size 100`.
-The orchestrator uses `cargo run --locked` to build and run correctness and timing.
+The orchestrator uses `cargo run --release --locked` for consistent timing.
 """
 
 import argparse
@@ -62,10 +62,10 @@ def main() -> int:
         parser.error("--build-only cannot be combined with sample mode")
 
     if args.build_only:
-        return run_command(["cargo", "build", "--locked"])
+        return run_command(["cargo", "build", "--release", "--locked"])
 
     if args.skip_build:
-        executable = HARNESS_DIR / "target" / "debug" / (
+        executable = HARNESS_DIR / "target" / "release" / (
             "libcrux-test.exe" if sys.platform == "win32" else "libcrux-test"
         )
         if not executable.is_file():
@@ -74,7 +74,7 @@ def main() -> int:
         base_command = [str(executable), "--level", level, "--batch-size", str(batch_size)]
     else:
         base_command = [
-            "cargo", "run", "--locked", "--",
+            "cargo", "run", "--release", "--locked", "--",
             "--level", level,
             "--batch-size", str(batch_size),
         ]
@@ -90,7 +90,7 @@ def main() -> int:
             correctness_command = [str(executable), *correctness_arguments]
         else:
             correctness_command = [
-                "cargo", "run", "--locked", "--", *correctness_arguments
+                "cargo", "run", "--release", "--locked", "--", *correctness_arguments
             ]
         correctness_result = run_command(correctness_command)
         if correctness_result:

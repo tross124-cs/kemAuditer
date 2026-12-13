@@ -1,0 +1,80 @@
+!IFNDEF MLKEM
+!ERROR MLKEM must be supplied as 512, 768, or 1024.
+!ENDIF
+
+!IF "$(MLKEM)" == "512"
+!ELSE
+!IF "$(MLKEM)" == "768"
+!ELSE
+!IF "$(MLKEM)" == "1024"
+!ELSE
+!ERROR MLKEM must be 512, 768, or 1024.
+!ENDIF
+!ENDIF
+!ENDIF
+
+!IFNDEF N
+!ERROR N must be supplied as the number of batches.
+!ENDIF
+
+!IFNDEF B
+!ERROR B must be supplied as the ciphertexts per batch.
+!ENDIF
+
+!IFNDEF MUTATION
+!ERROR MUTATION must be supplied as first-bit, last-bit, or random-bits.
+!ENDIF
+
+!IF "$(MUTATION)" == "first-bit"
+!ELSE
+!IF "$(MUTATION)" == "last-bit"
+!ELSE
+!IF "$(MUTATION)" == "random-bits"
+!ELSE
+!ERROR MUTATION must be first-bit, last-bit, or random-bits.
+!ENDIF
+!ENDIF
+!ENDIF
+
+CC=cl
+LINK=link
+CFLAGS=/nologo /O2 /W4 /WX /DMLKEM_LEVEL=$(MLKEM) /DN_BATCHES=$(N) /DCIPHERTEXTS_PER_BATCH=$(B) /DDEFAULT_MUTATION=\"$(MUTATION)\"
+
+KEM_DIR=PQClean\crypto_kem\ml-kem-$(MLKEM)\clean
+COMMON_DIR=PQClean\common
+LIBRARY=$(KEM_DIR)\libml-kem-$(MLKEM)_clean.lib
+BUILD_TAG=$(MLKEM)-n$(N)-b$(B)-$(MUTATION)
+OBJECTS=main-$(BUILD_TAG).obj experiment-$(BUILD_TAG).obj export-$(BUILD_TAG).obj correctness-$(BUILD_TAG).obj mutation-$(BUILD_TAG).obj randombytes-$(BUILD_TAG).obj fips202-$(BUILD_TAG).obj
+TARGET=kem-auditer-$(BUILD_TAG).exe
+
+all: build-library $(TARGET)
+
+build-library:
+    cd $(KEM_DIR) && nmake /f Makefile.Microsoft_nmake
+
+$(TARGET): $(OBJECTS) build-library
+    $(LINK) /nologo /out:$@ $(OBJECTS) $(LIBRARY) Advapi32.lib
+
+main-$(BUILD_TAG).obj: main.c experiment.h correctness.h mutation.h
+    $(CC) $(CFLAGS) /c main.c /Fo$@
+
+experiment-$(BUILD_TAG).obj: experiment.c experiment.h export.h kem_config.h mutation.h PQClean\common\randombytes.h
+    $(CC) $(CFLAGS) /c experiment.c /Fo$@
+
+correctness-$(BUILD_TAG).obj: correctness.c correctness.h kem_config.h mutation.h
+    $(CC) $(CFLAGS) /c correctness.c /Fo$@
+
+mutation-$(BUILD_TAG).obj: mutation.c mutation.h
+    $(CC) $(CFLAGS) /c mutation.c /Fo$@
+
+export-$(BUILD_TAG).obj: export.c export.h kem_config.h
+    $(CC) $(CFLAGS) /c export.c /Fo$@
+
+randombytes-$(BUILD_TAG).obj: $(COMMON_DIR)\randombytes.c
+    $(CC) $(CFLAGS) /c $(COMMON_DIR)\randombytes.c /Fo$@
+
+fips202-$(BUILD_TAG).obj: $(COMMON_DIR)\fips202.c
+    $(CC) $(CFLAGS) /c $(COMMON_DIR)\fips202.c /Fo$@
+
+clean:
+    -del $(OBJECTS) $(TARGET)

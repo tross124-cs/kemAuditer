@@ -18,6 +18,8 @@ type timingResults struct {
 	N                 int       `json:"N"`
 	B                 int       `json:"B"`
 	VerifyCorrectness bool      `json:"verify_correctness"`
+	Delay             int       `json:"delay"`
+	DelayUnit         string    `json:"delay_unit"`
 	Valid             []float64 `json:"valid"`
 	Invalid           []float64 `json:"invalid"`
 }
@@ -30,6 +32,13 @@ func exportResults(level, mutation string, batches, batchSize int, valid, invali
 	}
 	if len(valid) != batches || len(invalid) != batches {
 		return fmt.Errorf("result arrays must each contain one measurement per batch")
+	}
+	delayMilliseconds := 0
+	if value := os.Getenv("KEMAUDITER_DELAY"); value != "" {
+		delayMilliseconds, err = strconv.Atoi(value)
+		if err != nil || delayMilliseconds < 0 || delayMilliseconds > 2_147_483_647 {
+			return fmt.Errorf("invalid KEMAUDITER_DELAY milliseconds value %q", value)
+		}
 	}
 	if err := os.MkdirAll("results", 0o755); err != nil {
 		return fmt.Errorf("create results directory: %w", err)
@@ -57,6 +66,8 @@ func exportResults(level, mutation string, batches, batchSize int, valid, invali
 		N:                 batches,
 		B:                 batchSize,
 		VerifyCorrectness: os.Getenv("KEMAUDITER_VERIFY_CORRECTNESS") != "0",
+		Delay:             delayMilliseconds,
+		DelayUnit:         "ms",
 		Valid:             valid,
 		Invalid:           invalid,
 	}

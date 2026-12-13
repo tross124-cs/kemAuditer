@@ -7,8 +7,9 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-from scipy.stats import ks_2samp
 
+
+NANOSECONDS_PER_MICROSECOND = 1_000.0
 
 SAMPLES = (
     ("valid", "Valid"),
@@ -74,41 +75,31 @@ def main() -> int:
         with args.results_file.open("r", encoding="utf-8") as file:
             results = json.load(file)
         samples = {
-            sample_name: _trim_outliers(_read_sample(results, sample_name))
+            sample_name: [
+                timing / NANOSECONDS_PER_MICROSECOND
+                for timing in _trim_outliers(_read_sample(results, sample_name))
+            ]
             for sample_name, _ in SAMPLES
         }
     except (OSError, json.JSONDecodeError, ValueError) as error:
         parser.error(str(error))
 
-    ks_statistics = {
-        sample_name: ks_2samp(samples["valid"], samples[sample_name]).statistic
-        for sample_name, _ in SAMPLES
-        if sample_name != "valid"
-    }
-
-    def legend_label(sample_name: str, label: str) -> str:
-        if sample_name == "valid":
-            return label
-        return f"{label} (KS D={ks_statistics[sample_name]:.4f})"
-
-    title = " ".join(
-        str(value)
-        for value in (results.get("library"), results.get("algorithm"))
-        if value is not None
+    all_timings = np.concatenate(
+        [samples[sample_name] for sample_name, _ in SAMPLES]
     )
 
-    figure, axis = plt.subplots()
+    figure, axis = plt.subplots(figsize=(10, 7.5))
     if args.plot == "cdf":
         for sample_name, label in SAMPLES:
             axis.ecdf(
                 samples[sample_name],
-                label=legend_label(sample_name, label),
+                label=label,
             )
-        axis.set_ylabel("Cumulative probability")
+        axis.set_ylabel("Cumulative probability", fontsize=24)
         axis.set_ylim(0, 1)
     else:
         bin_edges = np.histogram_bin_edges(
-            np.concatenate([samples[sample_name] for sample_name, _ in SAMPLES]),
+            all_timings,
             bins="auto",
         )
         for sample_name, label in SAMPLES:
@@ -117,15 +108,16 @@ def main() -> int:
                 bins=bin_edges,
                 density=True,
                 histtype="step",
-                label=legend_label(sample_name, label),
+                label=label,
             )
-        axis.set_ylabel("Probability density")
+        axis.set_ylabel("Probability density", fontsize=24)
         axis.set_ylim(bottom=0)
 
-    axis.set_xlabel("Time per ciphertext (nanoseconds)")
-    axis.set_title(f"{title or args.results_file.name} - {args.plot.upper()}")
+    axis.set_xlim(right=np.percentile(all_timings, 99))
+    axis.set_xlabel("Time per ciphertext (microseconds)", fontsize=24)
     axis.grid(True, alpha=0.3)
-    axis.legend()
+    axis.tick_params(axis="both", labelsize=20)
+    axis.legend(fontsize=20)
     figure.tight_layout()
 
     if args.output is not None:

@@ -6,16 +6,17 @@ From this directory, run:
 python main.py --level 512 --mutation first-bit --batches 100 --batch-size 100
 ```
 
-The runner executes correctness checks before timing and only starts the
-experiment if correctness passes. Unspecified values use the repository-root
-`config.json`; environment variables beginning with `KEMAUDITER_` override
-those build-time defaults, and command-line arguments override both.
+The runner builds an optimized release binary, executes correctness checks,
+and only starts the experiment if correctness passes. Unspecified values use
+the repository-root `config.json`; environment variables beginning with
+`KEMAUDITER_` override those build-time defaults, and command-line arguments
+override both.
 
 To run either mode directly:
 
 ```powershell
-cargo run --locked -- --level 768 --mutation random-bits --batches 100 --batch-size 100 --correctness
-cargo run --locked -- --level 768 --mutation random-bits --batches 100 --batch-size 100
+cargo run --release --locked -- --level 768 --mutation random-bits --batches 100 --batch-size 100 --correctness
+cargo run --release --locked -- --level 768 --mutation random-bits --batches 100 --batch-size 100
 ```
 
 Timing output is written to `results/` as JSON with the shared metadata fields,

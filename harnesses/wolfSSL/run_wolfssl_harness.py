@@ -108,7 +108,13 @@ def build_worker(library: Path, level: str) -> Path | None:
     return executable
 
 
-def make_result_template(level: str, batches: int, batch_size: int, verify: bool) -> dict:
+def make_result_template(
+    level: str,
+    batches: int,
+    batch_size: int,
+    verify: bool,
+    delay_us: int,
+) -> dict:
     return {
         "datetime": datetime.now(timezone.utc)
         .isoformat(timespec="milliseconds")
@@ -119,6 +125,8 @@ def make_result_template(level: str, batches: int, batch_size: int, verify: bool
         "N": batches,
         "B": batch_size,
         "verify_correctness": verify,
+        "delay": delay_us,
+        "delay_unit": "us",
         **{sample: [] for sample in SAMPLES},
     }
 
@@ -304,6 +312,7 @@ def main() -> int:
         defaults = load_configuration()
     except ValueError as error:
         parser.error(str(error))
+    os.environ["KEMAUDITER_C_DELAY_US"] = str(defaults.c_delay_us)
 
     batches = args.batches if args.batches is not None else defaults.batches
     batch_size = args.batch_size if args.batch_size is not None else defaults.batch_size
@@ -375,6 +384,7 @@ def main() -> int:
             batches,
             batch_size,
             defaults.verify_correctness,
+            defaults.c_delay_us,
         )
         write_result(entry["result_path"], entry["result"])
 

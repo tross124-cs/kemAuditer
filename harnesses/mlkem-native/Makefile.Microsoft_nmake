@@ -81,7 +81,7 @@ $(APP_OBJECT_DIR)\correctness.obj: correctness.c correctness.h kem_config.h muta
     @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
     $(CC) $(CFLAGS) /c correctness.c /Fo$@
 
-$(APP_OBJECT_DIR)\experiment.obj: experiment.c experiment.h export.h kem_config.h mutation.h randombytes.h
+$(APP_OBJECT_DIR)\experiment.obj: experiment.c experiment.h export.h kem_config.h mutation.h randombytes.h ..\delay.h
     @if not exist $(APP_OBJECT_DIR) mkdir $(APP_OBJECT_DIR)
     $(CC) $(CFLAGS) /c experiment.c /Fo$@
 

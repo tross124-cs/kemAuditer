@@ -52,17 +52,41 @@ LIBRARY_NAMES = {
 }
 RESULT_FLUSH_INTERVAL = 100
 GO_HARNESSES = frozenset(("kyber-k2so", "stdlib", "circl"))
+C_DELAY_HARNESSES = frozenset(
+    ("PQClean", "PQClean2", "aws-lc", "mlkem-native", "pq-crystals", "wolfSSL")
+)
+# Add harness keys from HARNESS_LEVELS here to exclude them from every run.
+# The runner combines this list with the Go harnesses when
+# disable_go_harnesses is enabled, without adding duplicate names. Exclusions
+# are validated against HARNESS_LEVELS before the experiment starts.
+EXCLUDED_HARNESSES: list[str] = [
+    "PQClean",
+    "libcrux",
+    "liboqs",
+    "aws-lc",
+    "bouncycastle",
+    "ml-kem-C++",
+    "pq-crystals",
+    "kyber-k2so",
+    "RustCrypto",
+    "stdlib",
+    "circl",
+    "wolfSSL",
+]
 WORKER_READY_MARKER = "KEMAUDITER_WORKER_READY=1"
 
 
 def build_matrix(
     batches: int,
     batch_size: int,
-    disable_go_harnesses: bool = False,
+    excluded_harnesses: list[str] | None = None,
 ) -> list[dict]:
+    excluded = set(
+        EXCLUDED_HARNESSES if excluded_harnesses is None else excluded_harnesses
+    )
     matrix = []
     for harness, levels in HARNESS_LEVELS.items():
-        if disable_go_harnesses and harness in GO_HARNESSES:
+        if harness in excluded:
             continue
         harness_dir = HARNESS_ROOT / harness
         algorithm_base = "Kyber" if harness == "pq-crystals" else "ML-KEM"
@@ -96,7 +120,14 @@ def make_result_template(
     batches: int,
     batch_size: int,
     verify_correctness: bool,
+    delay_ms: int,
+    c_delay_us: int,
 ) -> dict:
+    delay, delay_unit = (
+        (c_delay_us, "us")
+        if entry["harness"] in C_DELAY_HARNESSES
+        else (delay_ms, "ms")
+    )
     return {
         "datetime": datetime.now(timezone.utc)
         .isoformat(timespec="milliseconds")
@@ -107,6 +138,8 @@ def make_result_template(
         "N": batches,
         "B": batch_size,
         "verify_correctness": verify_correctness,
+        "delay": delay,
+        "delay_unit": delay_unit,
         **{sample: [] for sample in SAMPLES},
     }
 
@@ -299,18 +332,31 @@ def main() -> int:
     if batches < 1 or batch_size < 1:
         parser.error("--batches and --batch-size must be positive")
 
+    # Apply manual exclusions first, then optionally extend them with Go harnesses.
+    excluded_harnesses = list(dict.fromkeys(EXCLUDED_HARNESSES))
     if defaults.disable_go_harnesses:
-        print("Skipping Go harnesses: kyber-k2so, stdlib, circl.")
+        for harness in sorted(GO_HARNESSES):
+            if harness not in excluded_harnesses:
+                excluded_harnesses.append(harness)
+    unknown_harnesses = set(excluded_harnesses) - set(HARNESS_LEVELS)
+    if unknown_harnesses:
+        parser.error(
+            "unknown harnesses in EXCLUDED_HARNESSES: "
+            + ", ".join(sorted(unknown_harnesses))
+        )
+    if excluded_harnesses:
+        print("Excluding harnesses: " + ", ".join(excluded_harnesses))
     matrix = build_matrix(
         batches,
         batch_size,
-        disable_go_harnesses=defaults.disable_go_harnesses,
+        excluded_harnesses,
     )
     total_runs = sum(len(entry["remaining"]) for entry in matrix) * batches
     print(
         f"Prepared {len(matrix)} result files and {total_runs} sequential "
         f"one-batch runs ({len(matrix) * len(SAMPLES)} independent streams)."
     )
+    # A dry run ends after planning; it does not check output paths or build harnesses.
     if args.dry_run:
         return 0
 
@@ -321,6 +367,7 @@ def main() -> int:
             + ", ".join(str(path) for path in existing)
         )
 
+    # Finish every build before creating result files so a build failure leaves no empty results.
     if not build_harnesses(matrix, batch_size):
         return 1
 
@@ -330,9 +377,12 @@ def main() -> int:
             batches,
             batch_size,
             defaults.verify_correctness,
+            defaults.delay,
+            defaults.c_delay_us,
         )
         write_result(entry["result_path"], entry["result"])
 
+    # Keep one worker per harness/level alive and route each scheduled sample to its worker.
     workers = start_workers(matrix, batch_size)
     try:
         run_schedule(matrix, workers, total_runs)
@@ -340,6 +390,7 @@ def main() -> int:
         print(f"Experiment stopped: {error}", file=sys.stderr)
         return 1
     finally:
+        # Always stop workers and persist completed samples, including after a run failure.
         stop_workers(workers)
         for entry in matrix:
             for sample in SAMPLES:

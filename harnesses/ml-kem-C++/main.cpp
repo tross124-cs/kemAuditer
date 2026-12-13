@@ -294,14 +294,38 @@ void run_correctness(const Options& options) {
             << options.batch_size << " ciphertexts.\n";
 }
 
+std::uint64_t configured_delay_milliseconds() {
+  std::uint64_t delay_ms = 0;
+  if (const char* value = std::getenv("KEMAUDITER_DELAY"); value != nullptr) {
+    const auto* end = value + std::char_traits<char>::length(value);
+    const auto parsed = std::from_chars(value, end, delay_ms);
+    if (parsed.ec != std::errc{} || parsed.ptr != end) {
+      throw std::invalid_argument("Invalid KEMAUDITER_DELAY milliseconds value.");
+    }
+  }
+  if (delay_ms > 2'147'483'647) {
+    throw std::invalid_argument(
+      "KEMAUDITER_DELAY must not exceed 2147483647 milliseconds.");
+  }
+  return delay_ms;
+}
+
 template<typename Scheme>
 double measure_sample(
   const typename Scheme::SecretKey& secret_key,
-  const std::vector<typename Scheme::Ciphertext>& ciphertexts)
+  const std::vector<typename Scheme::Ciphertext>& ciphertexts,
+  bool invalid)
 {
   std::vector<typename Scheme::SharedSecret> secrets(ciphertexts.size());
+  const auto delay_ms = configured_delay_milliseconds();
   const auto started = std::chrono::steady_clock::now();
   for (std::size_t i = 0; i < ciphertexts.size(); ++i) {
+    if (invalid && delay_ms > 0) {
+      const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(delay_ms);
+      while (std::chrono::steady_clock::now() < deadline) {
+      }
+    }
     Scheme::decapsulate(secret_key, ciphertexts[i], secrets[i]);
   }
   const auto finished = std::chrono::steady_clock::now();
@@ -364,6 +388,7 @@ void write_results(
   const char* verification_setting = std::getenv("KEMAUDITER_VERIFY_CORRECTNESS");
   const bool verify_correctness =
     verification_setting == nullptr || verification_setting[0] != '0';
+  const auto delay_ms = configured_delay_milliseconds();
   std::filesystem::create_directories("results");
   const auto filename =
     "timing_results_" + std::string(LIBRARY_FILENAME) + "_ml-kem-" + options.level + "_" +
@@ -384,6 +409,8 @@ void write_results(
          << "  \"N\": " << options.batches << ",\n"
          << "  \"B\": " << options.batch_size << ",\n"
          << "  \"verify_correctness\": " << (verify_correctness ? "true" : "false") << ",\n"
+         << "  \"delay\": " << delay_ms << ",\n"
+         << "  \"delay_unit\": \"ms\",\n"
          << "  \"valid\": [";
   for (std::size_t i = 0; i < valid.size(); ++i) {
     output << (i == 0 ? "\n    " : ",\n    ") << std::fixed << std::setprecision(9) << valid[i];
@@ -426,7 +453,7 @@ double run_one_sample(const Options& options, const std::string& sample) {
       : mutate_ciphertext<Scheme>(encapsulation.ciphertext, *mutation);
     result_sink = static_cast<std::uint8_t>(result_sink ^ encapsulation.secret[0]);
   }
-  return measure_sample<Scheme>(keypair.secret_key, ciphertexts);
+  return measure_sample<Scheme>(keypair.secret_key, ciphertexts, mutation != nullptr);
 }
 
 std::size_t parse_positive_size(std::string_view value, std::string_view name) {
@@ -502,7 +529,9 @@ void execute(const Options& options) {
     while (std::getline(std::cin, sample)) {
       const auto requested_index = sample_index(sample);
       const double timing = measure_sample<Scheme>(
-        prepared.keypair.secret_key, prepared.ciphertexts[requested_index]);
+        prepared.keypair.secret_key,
+        prepared.ciphertexts[requested_index],
+        requested_index != 0);
       prepared = prepare_worker_batch<Scheme>(options.batch_size);
       std::cout << "KEMAUDITER_SAMPLE_RESULT=" << std::fixed << std::setprecision(9)
                 << timing << std::endl;

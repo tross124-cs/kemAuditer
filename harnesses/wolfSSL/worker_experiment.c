@@ -4,6 +4,7 @@
 
 #include "kem.h"
 #include "mutation.h"
+#include "../delay.h"
 
 #include <errno.h>
 #include <stdint.h>
@@ -209,6 +210,7 @@ static int measure_condition(
     const uint8_t *ciphertexts,
     uint8_t *decapsulated_secrets,
     size_t batch_size,
+    int invalid_sample,
     double *nanoseconds_per_decapsulation) {
     timer_point start;
     timer_point end;
@@ -222,6 +224,7 @@ static int measure_condition(
             ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
         uint8_t *secret =
             decapsulated_secrets + i * KEM_CRYPTO_BYTES;
+        if (invalid_sample && !delay_before_decapsulation()) return 0;
         if (!kem_decapsulate(key, secret, ciphertext)) {
             fprintf(stderr, "Decapsulation failed during measurement.\n");
             return 0;
@@ -341,6 +344,7 @@ int main(int argc, char **argv) {
                     ciphertexts[condition],
                     decapsulated_secrets,
                     batch_size,
+                    condition != 0,
                     &timing)) {
                 goto cleanup;
             }

@@ -58,7 +58,7 @@ main-$(BUILD_TAG).obj: main.c correctness.h experiment.h mutation.h kem_config.h
 correctness-$(BUILD_TAG).obj: correctness.c correctness.h kem_config.h mutation.h
     $(CC) $(CFLAGS) /c correctness.c /Fo$@
 
-experiment-$(BUILD_TAG).obj: experiment.c experiment.h export.h kem_config.h mutation.h
+experiment-$(BUILD_TAG).obj: experiment.c experiment.h export.h kem_config.h mutation.h ..\delay.h
     $(CC) $(CFLAGS) /c experiment.c /Fo$@
 
 mutation-$(BUILD_TAG).obj: mutation.c mutation.h kem_config.h

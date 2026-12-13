@@ -1,7 +1,7 @@
 // Libcrux harness entry point.
 // Build/run via the Python orchestrator:
 //   python main.py --level 512 --mutation random-bits --batches 100 --batch-size 100
-// Direct Rust run: cargo run --locked -- --level 512 --mutation random-bits
+// Direct Rust run: cargo run --release --locked -- --level 512 --mutation random-bits
 //   --batches 100 --batch-size 100
 mod correctness;
 mod experiment;

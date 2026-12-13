@@ -6,12 +6,14 @@
 #include "experiment.h"
 #include "kem_config.h"
 #include "mutation.h"
+#include "../delay.h"
 #include "PQClean/common/randombytes.h"
 
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -90,6 +92,7 @@ static int measure_sample(
     const uint8_t *ciphertexts,
     uint8_t *decapsulated_secrets,
     size_t batch_size,
+    int invalid_sample,
     double *nanoseconds_per_ciphertext) {
     timer_point start;
     timer_point end;
@@ -104,6 +107,7 @@ static int measure_sample(
         uint8_t *decapsulated_secret =
             decapsulated_secrets + i * KEM_CRYPTO_BYTES;
 
+        if (invalid_sample && !delay_before_decapsulation()) return 0;
         if (KEM_DECAPSULATE(decapsulated_secret, ciphertext, secret_key) != 0) {
             return 0;
         }
@@ -198,7 +202,8 @@ int run_one_sample(const char *sample, size_t batch_size) {
         }
     }
     if (!measure_sample(
-            secret_key, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+            secret_key, ciphertexts, decapsulated_secrets, batch_size,
+            mutation != NULL, &timing)) {
         fprintf(stderr, "Timed PQClean decapsulation failed.\n");
         goto cleanup;
     }
@@ -370,6 +375,7 @@ int run_worker(size_t batch_size) {
                     ciphertexts[condition],
                     decapsulated_secrets,
                     batch_size,
+                    condition != 0,
                     &timing) ||
                     !prepare_worker_batch(
                         public_key,

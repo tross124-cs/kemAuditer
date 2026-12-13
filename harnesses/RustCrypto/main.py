@@ -53,10 +53,10 @@ def main() -> int:
         parser.error("--build-only cannot be combined with sample mode")
 
     if args.build_only:
-        return run_command(["cargo", "build", "--locked"])
+        return run_command(["cargo", "build", "--release", "--locked"])
 
     if args.skip_build:
-        executable = HARNESS_DIR / "target" / "debug" / (
+        executable = HARNESS_DIR / "target" / "release" / (
             "RustCrypto.exe" if sys.platform == "win32" else "RustCrypto"
         )
         if not executable.is_file():
@@ -65,7 +65,7 @@ def main() -> int:
         base_command = [str(executable), "--level", level, "--batch-size", str(batch_size)]
     else:
         base_command = [
-            "cargo", "run", "--locked", "--",
+            "cargo", "run", "--release", "--locked", "--",
             "--level", level,
             "--batch-size", str(batch_size),
         ]
@@ -81,7 +81,7 @@ def main() -> int:
             correctness_command = [str(executable), *correctness_arguments]
         else:
             correctness_command = [
-                "cargo", "run", "--locked", "--",
+                "cargo", "run", "--release", "--locked", "--",
                 *correctness_arguments,
             ]
         correctness_result = run_command(correctness_command)

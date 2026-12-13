@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"time"
 
 	"github.com/cloudflare/circl/kem"
@@ -13,6 +15,7 @@ var resultSink byte
 type preparedSample struct {
 	keypair     *kemKeypair
 	ciphertexts [][]byte
+	invalid     bool
 }
 
 // warmup exercises valid and mutated decapsulation before collecting timings.
@@ -42,9 +45,23 @@ func warmup(scheme kem.Scheme, mutation string) error {
 }
 
 // measureSample times a full batch of decapsulations and returns ns per item.
-func measureSample(keypair *kemKeypair, ciphertexts [][]byte) (float64, error) {
+func measureSample(keypair *kemKeypair, ciphertexts [][]byte, invalid bool) (float64, error) {
+	delayMilliseconds := int64(0)
+	if value := os.Getenv("KEMAUDITER_DELAY"); value != "" {
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || parsed < 0 || parsed > 2_147_483_647 {
+			return 0, fmt.Errorf("invalid KEMAUDITER_DELAY milliseconds value %q", value)
+		}
+		delayMilliseconds = parsed
+	}
 	started := time.Now()
+	delay := time.Duration(delayMilliseconds) * time.Millisecond
 	for i, ciphertext := range ciphertexts {
+		if invalid && delay > 0 {
+			deadline := time.Now().Add(delay)
+			for time.Now().Before(deadline) {
+			}
+		}
 		sharedKey, err := keypair.decapsulate(ciphertext)
 		if err != nil {
 			return 0, fmt.Errorf("decapsulate ciphertext %d: %w", i+1, err)
@@ -64,7 +81,7 @@ func runOneSample(
 	if err != nil {
 		return 0, err
 	}
-	return measureSample(prepared.keypair, prepared.ciphertexts)
+	return measureSample(prepared.keypair, prepared.ciphertexts, prepared.invalid)
 }
 
 func prepareSample(
@@ -102,7 +119,7 @@ func prepareSample(
 		ciphertexts[i] = ciphertext
 		resultSink ^= sharedKey[0]
 	}
-	return &preparedSample{keypair: keypair, ciphertexts: ciphertexts}, nil
+	return &preparedSample{keypair: keypair, ciphertexts: ciphertexts, invalid: !valid}, nil
 }
 
 func prepareWorkerSamples(scheme kem.Scheme, batchSize int) (map[string]*preparedSample, error) {

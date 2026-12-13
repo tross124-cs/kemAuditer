@@ -58,7 +58,7 @@ func run() error {
 			if !ok {
 				return fmt.Errorf("unsupported sample category %q", sample)
 			}
-			timing, err := measureSample(current.keypair, current.ciphertexts)
+			timing, err := measureSample(current.keypair, current.ciphertexts, sample != "valid")
 			if err != nil {
 				return err
 			}

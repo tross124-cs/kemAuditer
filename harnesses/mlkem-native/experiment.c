@@ -8,6 +8,7 @@
 #include "kem_config.h"
 #include "mutation.h"
 #include "randombytes.h"
+#include "../delay.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -18,12 +19,15 @@
 #include <windows.h>
 #endif
 
-/* Keep decapsulation outputs observable so the compiler retains the work. */
-static volatile uint8_t result_sink;
+typedef
+#ifdef _WIN32
+    LARGE_INTEGER
+#else
+    struct timespec
+#endif
+    timer_point;
 
 #ifdef _WIN32
-typedef LARGE_INTEGER timer_point;
-/* Cached QueryPerformanceCounter ticks per second. */
 static LARGE_INTEGER timer_frequency;
 
 static int timer_initialize(void) {
@@ -41,8 +45,6 @@ static double timer_elapsed_seconds(
            (double)timer_frequency.QuadPart;
 }
 #else
-typedef struct timespec timer_point;
-
 static int timer_initialize(void) {
     return 1;
 }
@@ -58,6 +60,9 @@ static double timer_elapsed_seconds(
            (double)(end->tv_nsec - start->tv_nsec) / 1000000000.0;
 }
 #endif
+
+/* Keep decapsulation outputs observable so the compiler retains the work. */
+static volatile uint8_t result_sink;
 
 /* Exercise valid and invalid decapsulation before collecting measurements. */
 static int warmup(
@@ -98,6 +103,7 @@ static int measure_sample(
     const uint8_t *ciphertexts,
     uint8_t *decapsulated_secrets,
     size_t batch_size,
+    int invalid_sample,
     double *nanoseconds_per_ciphertext) {
     timer_point start;
     timer_point end;
@@ -112,6 +118,7 @@ static int measure_sample(
         uint8_t *decapsulated_secret =
             decapsulated_secrets + i * KEM_CRYPTO_BYTES;
 
+        if (invalid_sample && !delay_before_decapsulation()) return 0;
         if (KEM_DECAPSULATE(
                 decapsulated_secret, ciphertext, secret_key) != 0) {
             return 0;
@@ -207,7 +214,8 @@ int run_one_sample(const char *sample, size_t batch_size) {
         }
     }
     if (!measure_sample(
-            secret_key, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+            secret_key, ciphertexts, decapsulated_secrets, batch_size,
+            mutation != NULL, &timing)) {
         fprintf(stderr, "Timed mlkem-native decapsulation failed.\n");
         goto cleanup;
     }
@@ -379,6 +387,7 @@ int run_worker(size_t batch_size) {
                     ciphertexts[condition],
                     decapsulated_secrets,
                     batch_size,
+                    condition != 0,
                     &timing) ||
                     !prepare_worker_batch(
                         public_key,

@@ -10,8 +10,8 @@ python main.py --level 512 --mutation random-bits --batches 100 --batch-size 100
 correctness passes. Unspecified values come from the repository-root
 `config.json`. Runtime flags override the `KEMAUDITER_*` environment settings
 and config defaults. For compile-time defaults, set those environment
-variables before `cargo build`; the build script also embeds the current
-`config.json` values.
+variables before building; the build script also embeds the current
+`config.json` values. The runner builds an optimized release binary for timing.
 
 The same mutation is used for correctness and timing. Raw timing JSON is
 written under `results/` using a filename that includes the library, level,

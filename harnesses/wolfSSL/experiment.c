@@ -7,6 +7,7 @@
 #include "export.h"
 #include "kem.h"
 #include "mutation.h"
+#include "../delay.h"
 #include "randombytes.h"
 
 #include <stdint.h>
@@ -119,6 +120,7 @@ static int measure_sample(
     const uint8_t *ciphertexts,
     uint8_t *decapsulated_secrets,
     size_t batch_size,
+    int invalid_sample,
     double *nanoseconds_per_ciphertext) {
     timer_point start;
     timer_point end;
@@ -134,6 +136,9 @@ static int measure_sample(
         uint8_t *decapsulated_secret =
             decapsulated_secrets + i * KEM_CRYPTO_BYTES;
 
+        if (invalid_sample) {
+            if (!delay_before_decapsulation()) return 0;
+        }
         if (!kem_decapsulate(key, decapsulated_secret, ciphertext)) {
             fprintf(stderr, "wolfSSL ML-KEM decapsulation failed.\n");
             return 0;
@@ -239,7 +244,13 @@ int run_one_sample(const char *sample, size_t batch_size) {
             goto cleanup;
         }
     }
-    if (!measure_sample(&key, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+    if (!measure_sample(
+            &key,
+            ciphertexts,
+            decapsulated_secrets,
+            batch_size,
+            mutation != NULL,
+            &timing)) {
         fprintf(stderr, "Timed wolfSSL ML-KEM decapsulation failed.\n");
         goto cleanup;
     }

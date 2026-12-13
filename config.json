@@ -1,9 +1,11 @@
 {
   "level": "768",
   "mutation": "first-bit",
-  "batches": 2000,
-  "batch_size": 20,
+  "batches": 5000,
+  "batch_size": 1,
   "debug": false,
   "verify_correctness": false,
-  "disable_go_harnesses": false
+  "disable_go_harnesses": false,
+  "delay": 0,
+  "c_delay_us": 1
 }

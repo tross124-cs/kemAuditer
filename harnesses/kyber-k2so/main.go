@@ -68,7 +68,7 @@ func main() {
 					break
 				}
 				var timing float64
-				timing, err = measureSample(current.operations, current.privateKey, current.ciphertexts)
+				timing, err = measureSample(current.operations, current.privateKey, current.ciphertexts, sample != "valid")
 				if err != nil {
 					break
 				}

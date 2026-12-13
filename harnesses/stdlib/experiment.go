@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"strconv"
 	"time"
 )
 
@@ -37,9 +39,23 @@ func warmup(level, mutation string) error {
 }
 
 // measureSample times a full batch of decapsulations and returns ns per item.
-func measureSample(keypair *kemKeypair, ciphertexts [][]byte) (float64, error) {
+func measureSample(keypair *kemKeypair, ciphertexts [][]byte, invalid bool) (float64, error) {
+	delayMilliseconds := int64(0)
+	if value := os.Getenv("KEMAUDITER_DELAY"); value != "" {
+		parsed, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || parsed < 0 || parsed > 2_147_483_647 {
+			return 0, fmt.Errorf("invalid KEMAUDITER_DELAY milliseconds value %q", value)
+		}
+		delayMilliseconds = parsed
+	}
 	started := time.Now()
+	delay := time.Duration(delayMilliseconds) * time.Millisecond
 	for i, ciphertext := range ciphertexts {
+		if invalid && delay > 0 {
+			deadline := time.Now().Add(delay)
+			for time.Now().Before(deadline) {
+			}
+		}
 		sharedKey, err := keypair.decapsulate(ciphertext)
 		if err != nil {
 			return 0, fmt.Errorf("decapsulate ciphertext %d: %w", i+1, err)
@@ -55,7 +71,7 @@ func runOneSample(level, sample string, batchSize int) (float64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return measureSample(prepared.keypair, prepared.ciphertexts)
+	return measureSample(prepared.keypair, prepared.ciphertexts, sample != "valid")
 }
 
 func prepareSample(level, sample string, batchSize int) (*preparedSample, error) {

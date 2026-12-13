@@ -19,6 +19,7 @@ from parameters import (
     add_workload_arguments,
     resolve_arguments,
 )
+from configuration import configure_runtime_environment
 from sample_results import SAMPLES, run_sample_command
 
 
@@ -47,6 +48,7 @@ def main() -> int:
     args = parser.parse_args()
 
     settings = resolve_arguments(parser, args)
+    configure_runtime_environment(settings)
     if args.worker and args.sample is not None:
         parser.error("--worker cannot be combined with --sample")
     if args.build_only and (args.worker or args.sample is not None):

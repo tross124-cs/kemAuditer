@@ -70,7 +70,7 @@ $(BUILD_DIR)\correctness.obj: correctness.c correctness.h kem.h kem_config.h mut
     @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
     $(CC) $(CFLAGS) /c correctness.c /Fo$@
 
-$(BUILD_DIR)\experiment.obj: experiment.c experiment.h export.h kem.h mutation.h randombytes.h
+$(BUILD_DIR)\experiment.obj: experiment.c experiment.h export.h kem.h mutation.h randombytes.h ..\delay.h
     @if not exist $(BUILD_DIR) mkdir $(BUILD_DIR)
     $(CC) $(CFLAGS) /c experiment.c /Fo$@
 

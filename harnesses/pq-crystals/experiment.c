@@ -8,6 +8,7 @@
 #include "kem_config.h"
 #include "mutation.h"
 #include "randombytes.h"
+#include "../delay.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -77,6 +78,7 @@ static int measure_sample(
     const uint8_t *ciphertexts,
     uint8_t *decapsulated_secrets,
     size_t batch_size,
+    int invalid_sample,
     double *nanoseconds_per_ciphertext) {
     timer_point start;
     timer_point end;
@@ -87,6 +89,7 @@ static int measure_sample(
     for (size_t i = 0; i < batch_size; ++i) {
         const uint8_t *ciphertext = ciphertexts + i * KEM_CRYPTO_CIPHERTEXTBYTES;
         uint8_t *secret = decapsulated_secrets + i * KEM_CRYPTO_BYTES;
+        if (invalid_sample && !delay_before_decapsulation()) return 0;
         if (KEM_DECAPSULATE(secret, ciphertext, secret_key) != 0) {
             return 0;
         }
@@ -175,7 +178,9 @@ int run_one_sample(const char *sample, size_t batch_size) {
             goto cleanup;
         }
     }
-    if (!measure_sample(secret_key, ciphertexts, decapsulated_secrets, batch_size, &timing)) {
+    if (!measure_sample(
+            secret_key, ciphertexts, decapsulated_secrets, batch_size,
+            mutation != NULL, &timing)) {
         fprintf(stderr, "Timed Kyber decapsulation failed.\n");
         goto cleanup;
     }
@@ -347,6 +352,7 @@ int run_worker(size_t batch_size) {
                     ciphertexts[condition],
                     decapsulated_secrets,
                     batch_size,
+                    condition != 0,
                     &timing) ||
                     !prepare_worker_batch(
                         public_key,

@@ -47,6 +47,17 @@ pub fn export_results(
     b: usize,
 ) {
     let datetime = utc_datetime();
+    let delay_ms = match std::env::var("KEMAUDITER_DELAY") {
+        Ok(value) => value
+            .parse::<u64>()
+            .expect("KEMAUDITER_DELAY must be a nonnegative millisecond value"),
+        Err(std::env::VarError::NotPresent) => 0,
+        Err(error) => panic!("invalid KEMAUDITER_DELAY value: {error}"),
+    };
+    assert!(
+        delay_ms <= 2_147_483_647,
+        "KEMAUDITER_DELAY must not exceed 2147483647 milliseconds"
+    );
     let results = serde_json::json!({
         "datetime": datetime,
         "algorithm": algorithm,
@@ -58,6 +69,8 @@ pub fn export_results(
         "verify_correctness": std::env::var("KEMAUDITER_VERIFY_CORRECTNESS")
             .map(|value| value != "0")
             .unwrap_or(true),
+        "delay": delay_ms,
+        "delay_unit": "ms",
         "valid": valid,
         "invalid": invalid
     });

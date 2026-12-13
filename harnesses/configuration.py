@@ -5,7 +5,10 @@ Precedence is: explicit CLI flags, KEMAUDITER_* environment variables,
 then repository-root config.json. level is 512/768/1024, mutation is
 first-bit/last-bit/random-bits, batches is N, batch_size is B, debug enables
 per-batch progress output, verify_correctness controls pre-run verification,
-and disable_go_harnesses excludes Go harnesses from run_all_harnesses.py.
+disable_go_harnesses excludes Go harnesses from run_all_harnesses.py, and
+delay is milliseconds of monotonic waiting immediately before each invalid decapsulation
+for non-C harnesses. c_delay_us is the corresponding C harness delay in
+microseconds (up to 2147483647000, the same maximum duration).
 """
 
 import json
@@ -18,6 +21,8 @@ from typing import Any
 CONFIG_PATH = Path(__file__).resolve().parents[1] / "config.json"
 PARAMETER_LEVELS = ("512", "768", "1024")
 MUTATION_METHODS = ("first-bit", "last-bit", "random-bits")
+MAX_DELAY_MS = 2_147_483_647
+MAX_C_DELAY_US = MAX_DELAY_MS * 1000
 
 
 @dataclass(frozen=True)
@@ -31,6 +36,8 @@ class HarnessConfiguration:
     debug: bool
     verify_correctness: bool
     disable_go_harnesses: bool = False
+    delay: int = 0
+    c_delay_us: int = 0
 
 
 def _read_config() -> dict[str, Any]:
@@ -64,6 +71,25 @@ def _positive_integer(value: Any, name: str) -> int:
     return parsed
 
 
+def _nonnegative_integer(
+    value: Any,
+    name: str,
+    maximum: int = MAX_DELAY_MS,
+    unit: str = "milliseconds",
+) -> int:
+    if isinstance(value, bool):
+        raise ValueError(f"Configuration value {name} must be a nonnegative integer")
+    text = str(value).strip()
+    if not text.isascii() or not text.isdecimal():
+        raise ValueError(f"Configuration value {name} must be a nonnegative integer")
+    parsed = int(text)
+    if parsed > maximum:
+        raise ValueError(
+            f"Configuration value {name} must not exceed {maximum} {unit}"
+        )
+    return parsed
+
+
 def _boolean(value: Any, name: str) -> bool:
     if isinstance(value, bool):
         return value
@@ -82,6 +108,8 @@ def configure_runtime_environment(configuration: HarnessConfiguration) -> None:
     os.environ["KEMAUDITER_VERIFY_CORRECTNESS"] = (
         "1" if configuration.verify_correctness else "0"
     )
+    os.environ["KEMAUDITER_DELAY"] = str(configuration.delay)
+    os.environ["KEMAUDITER_C_DELAY_US"] = str(configuration.c_delay_us)
 
 
 def load_configuration() -> HarnessConfiguration:
@@ -99,6 +127,7 @@ def load_configuration() -> HarnessConfiguration:
         "KEMAUDITER_DISABLE_GO_HARNESSES",
         values.get("disable_go_harnesses", False),
     )
+    delay_value = os.environ.get("KEMAUDITER_DELAY", values.get("delay", 0))
     if level not in PARAMETER_LEVELS:
         raise ValueError(
             f"Configuration value level must be one of {', '.join(PARAMETER_LEVELS)}"
@@ -107,6 +136,12 @@ def load_configuration() -> HarnessConfiguration:
         raise ValueError(
             f"Configuration value mutation must be one of {', '.join(MUTATION_METHODS)}"
         )
+
+    delay = _nonnegative_integer(delay_value, "delay")
+    c_delay_us_value = os.environ.get(
+        "KEMAUDITER_C_DELAY_US",
+        values.get("c_delay_us", delay * 1000),
+    )
 
     return HarnessConfiguration(
         level=level,
@@ -121,6 +156,13 @@ def load_configuration() -> HarnessConfiguration:
         disable_go_harnesses=_boolean(
             disable_go_harnesses_value,
             "disable_go_harnesses",
+        ),
+        delay=delay,
+        c_delay_us=_nonnegative_integer(
+            c_delay_us_value,
+            "c_delay_us",
+            maximum=MAX_C_DELAY_US,
+            unit="microseconds",
         ),
     )
 
@@ -155,4 +197,6 @@ def resolve_configuration(
         debug=defaults.debug,
         verify_correctness=defaults.verify_correctness,
         disable_go_harnesses=defaults.disable_go_harnesses,
+        delay=defaults.delay,
+        c_delay_us=defaults.c_delay_us,
     )

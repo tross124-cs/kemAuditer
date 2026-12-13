@@ -1,5 +1,6 @@
 #include "export.h"
 #include "kem_config.h"
+#include "../delay.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -101,11 +102,15 @@ int export_results(
     FILE *file;
     int success;
     int path_length;
+    unsigned long long delay_us;
     char results_file[192];
     char datetime[32];
 
     if (valid == NULL || invalid == NULL || mutation == NULL) {
         fprintf(stderr, "Cannot export missing experiment results.\n");
+        return 0;
+    }
+    if (!configured_delay_microseconds(&delay_us)) {
         return 0;
     }
     if (!format_datetime(datetime, sizeof(datetime))) {
@@ -154,6 +159,8 @@ int export_results(
                 "  \"N\": %zu,\n"
                 "  \"B\": %zu,\n"
                 "  \"verify_correctness\": %s,\n"
+                "  \"delay\": %llu,\n"
+                "  \"delay_unit\": \"us\",\n"
                 "  \"valid\": ",
                 datetime,
                 KEM_ALGORITHM_NAME,
@@ -162,7 +169,8 @@ int export_results(
                 mutation,
                 batches,
                 batch_size,
-                verify_correctness_json_value()) >= 0 &&
+                verify_correctness_json_value(),
+                delay_us) >= 0 &&
         write_array(file, valid, batches) &&
         fputs(",\n  \"invalid\": ", file) != EOF &&
         write_array(file, invalid, batches) &&

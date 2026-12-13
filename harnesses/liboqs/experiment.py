@@ -2,6 +2,7 @@
 
 import argparse
 import gc
+import os
 import sys
 import time
 
@@ -36,9 +37,20 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 # Measure and return average decapsulation time in nanoseconds.
-def measure_batch(kem: oqs.KeyEncapsulation, ciphertexts: list[bytes]) -> float:
+def measure_batch(
+    kem: oqs.KeyEncapsulation,
+    ciphertexts: list[bytes],
+    invalid: bool,
+) -> float:
+    delay_ms = int(os.environ.get("KEMAUDITER_DELAY", "0"))
+    if delay_ms < 0 or delay_ms > 2_147_483_647:
+        raise ValueError("KEMAUDITER_DELAY must be between 0 and 2147483647 milliseconds")
     start = time.perf_counter_ns()
     for ciphertext in ciphertexts:
+        if invalid and delay_ms > 0:
+            deadline = time.perf_counter_ns() + delay_ms * 1_000_000
+            while time.perf_counter_ns() < deadline:
+                pass
         kem.decap_secret(ciphertext)
     return (time.perf_counter_ns() - start) / len(ciphertexts)
 
@@ -72,7 +84,7 @@ def collect_sample(algorithm: str, batch_size: int, sample: str) -> float:
                     ciphertext = alter_ciphertext(ciphertext, mutation)
                 ciphertexts.append(ciphertext)
                 _ = secret
-            return measure_batch(kem, ciphertexts)
+            return measure_batch(kem, ciphertexts, mutation is not None)
         finally:
             if gc_was_enabled:
                 gc.enable()
@@ -134,7 +146,7 @@ def main() -> int:
                     gc_was_enabled = gc.isenabled()
                     gc.disable()
                     try:
-                        timing = measure_batch(kem, ciphertexts)
+                        timing = measure_batch(kem, ciphertexts, sample != "valid")
                     finally:
                         if gc_was_enabled:
                             gc.enable()

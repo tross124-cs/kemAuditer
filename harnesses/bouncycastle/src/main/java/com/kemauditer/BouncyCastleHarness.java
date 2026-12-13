@@ -96,7 +96,8 @@ public final class BouncyCastleHarness {
             String nextSample;
             while ((nextSample = input.readLine()) != null) {
                 List<byte[]> ciphertexts = prepared.ciphertexts(nextSample);
-                double timing = measureSample(prepared.keypair(), ciphertexts);
+                double timing = measureSample(
+                        prepared.keypair(), ciphertexts, !nextSample.equals("valid"));
                 prepared = prepareWorkerBatch(parameters, batchSize);
                 System.out.printf(Locale.ROOT, "KEMAUDITER_SAMPLE_RESULT=%.9f%n",
                         timing);
@@ -230,9 +231,31 @@ public final class BouncyCastleHarness {
         resultSink ^= encapsulation.secret()[0] ^ accepted[0] ^ rejected[0];
     }
 
-    private static double measureSample(Keypair keypair, List<byte[]> ciphertexts) {
+    private static long configuredDelayMilliseconds() {
+        long delayMilliseconds;
+        try {
+            delayMilliseconds = Long.parseLong(
+                    System.getenv().getOrDefault("KEMAUDITER_DELAY", "0"));
+            if (delayMilliseconds < 0 || delayMilliseconds > 2_147_483_647L) {
+                throw new NumberFormatException("outside supported millisecond range");
+            }
+        } catch (NumberFormatException error) {
+            throw new IllegalArgumentException(
+                    "Invalid KEMAUDITER_DELAY milliseconds value.", error);
+        }
+        return delayMilliseconds;
+    }
+
+    private static double measureSample(
+            Keypair keypair, List<byte[]> ciphertexts, boolean invalid) {
+        long delayMilliseconds = configuredDelayMilliseconds();
         long started = System.nanoTime();
         for (byte[] ciphertext : ciphertexts) {
+            if (invalid && delayMilliseconds > 0) {
+                long deadline = System.nanoTime() + delayMilliseconds * 1_000_000L;
+                while (System.nanoTime() < deadline) {
+                }
+            }
             byte[] secret = decapsulate(keypair.privateKey(), ciphertext);
             resultSink ^= secret[0];
         }
@@ -259,7 +282,7 @@ public final class BouncyCastleHarness {
             ciphertexts.add(ciphertext);
             resultSink ^= encapsulation.secret()[0];
         }
-        return measureSample(keypair, ciphertexts);
+        return measureSample(keypair, ciphertexts, !valid);
     }
 
     private static WorkerBatch prepareWorkerBatch(MLKEMParameters parameters, int batchSize) {
@@ -284,6 +307,7 @@ public final class BouncyCastleHarness {
     private static void exportResults(
             String level, String mutation, int batches, int batchSize, double[] valid, double[] invalid)
             throws IOException {
+        long delayMilliseconds = configuredDelayMilliseconds();
         String datetime = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'")
                 .withZone(ZoneOffset.UTC)
                 .format(Instant.now());
@@ -303,6 +327,7 @@ public final class BouncyCastleHarness {
                         + "  \"library\": \"bouncycastle\",%n  \"level\": %s,%n"
                         + "  \"mutation\": \"%s\",%n  \"N\": %d,%n"
                         + "  \"B\": %d,%n  \"verify_correctness\": %b,%n"
+                        + "  \"delay\": %d,%n  \"delay_unit\": \"ms\",%n"
                         + "  \"valid\": %s,%n  \"invalid\": %s%n}%n",
                 datetime,
                 level,
@@ -311,6 +336,7 @@ public final class BouncyCastleHarness {
                 batches,
                 batchSize,
                 !"0".equals(System.getenv("KEMAUDITER_VERIFY_CORRECTNESS")),
+                delayMilliseconds,
                 jsonArray(valid),
                 jsonArray(invalid));
         Files.writeString(output, json);

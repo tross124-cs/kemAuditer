@@ -1,6 +1,7 @@
 """Write unprocessed liboqs timing samples to JSON."""
 
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,7 +17,10 @@ def write_timing_results(
     mutation: str,
     verify_correctness: bool,
     timings: dict[str, list[float]],
+    delay_ms: int | None = None,
 ) -> None:
+    if delay_ms is None:
+        delay_ms = int(os.environ.get("KEMAUDITER_DELAY", "0"))
     results = {
         "datetime": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
             "+00:00", "Z"
@@ -28,6 +32,8 @@ def write_timing_results(
         "N": batches,
         "B": batch_size,
         "verify_correctness": verify_correctness,
+        "delay": delay_ms,
+        "delay_unit": "ms",
         **timings,
     }
 
